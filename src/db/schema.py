@@ -25,7 +25,8 @@ CREATE TABLE IF NOT EXISTS agent_runs (
     error TEXT,
     prompt_tokens INTEGER,
     completion_tokens INTEGER,
-    cost_usd REAL
+    cost_usd REAL,
+    model_provider TEXT
 );
 
 CREATE TABLE IF NOT EXISTS agent_events (

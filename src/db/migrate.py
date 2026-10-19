@@ -176,3 +176,47 @@ def migrate_run_usage_columns(conn: sqlite3.Connection) -> None:
         """,
         (RUN_USAGE_MIGRATION_KEY, _utc_now()),
     )
+
+
+RUN_PROVIDER_MIGRATION_KEY = "migration_run_provider_v1"
+
+
+def migrate_run_provider_column(conn: sqlite3.Connection) -> None:
+    """Record which model provider ran each cycle, and backfill direct-provider runs."""
+    import json
+
+    cols = _table_columns(conn, "agent_runs")
+    if "model_provider" not in cols:
+        conn.execute("ALTER TABLE agent_runs ADD COLUMN model_provider TEXT")
+    if conn.execute(
+        "SELECT 1 FROM app_state WHERE key = ?", (RUN_PROVIDER_MIGRATION_KEY,)
+    ).fetchone():
+        return
+    rows = conn.execute(
+        "SELECT run_id, payload_json FROM agent_events WHERE type = 'run_end'"
+    ).fetchall()
+    for row in rows:
+        try:
+            payload = json.loads(row["payload_json"] if isinstance(row, sqlite3.Row) else row[1])
+        except (TypeError, json.JSONDecodeError):
+            continue
+        if not isinstance(payload, dict):
+            continue
+        provider = payload.get("provider")
+        if provider not in ("cursor", "anthropic", "gemini", "local"):
+            continue
+        run_id = row["run_id"] if isinstance(row, sqlite3.Row) else row[0]
+        conn.execute(
+            """
+            UPDATE agent_runs
+            SET model_provider = ?
+            WHERE id = ? AND (model_provider IS NULL OR model_provider = '')
+            """,
+            (provider, run_id),
+        )
+    conn.execute(
+        """
+        INSERT OR REPLACE INTO app_state (key, value) VALUES (?, ?)
+        """,
+        (RUN_PROVIDER_MIGRATION_KEY, _utc_now()),
+    )

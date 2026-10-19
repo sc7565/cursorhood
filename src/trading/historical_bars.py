@@ -193,13 +193,47 @@ async def _daily_for_symbol(
     return yahoo
 
 
+def _closes(entry: dict[str, Any]) -> list[float]:
+    closes: list[float] = []
+    for bar in entry.get("bars") or []:
+        if not isinstance(bar, dict) or bar.get("close") is None:
+            continue
+        try:
+            closes.append(float(bar["close"]))
+        except (TypeError, ValueError):
+            continue
+    return closes
+
+
+def _rsi_14(closes: list[float]) -> float | None:
+    """Wilder RSI-14 from closes. Robinhood has no crypto indicator tool."""
+    period = 14
+    if len(closes) <= period:
+        return None
+    deltas = [closes[i] - closes[i - 1] for i in range(1, len(closes))]
+    gain = sum(delta for delta in deltas[:period] if delta > 0) / period
+    loss = sum(-delta for delta in deltas[:period] if delta < 0) / period
+    for delta in deltas[period:]:
+        gain = (gain * (period - 1) + max(delta, 0.0)) / period
+        loss = (loss * (period - 1) + max(-delta, 0.0)) / period
+    if loss == 0:
+        return 100.0
+    rs = gain / loss
+    return round(100.0 - (100.0 / (1.0 + rs)), 2)
+
+
 def _with_sma(entry: dict[str, Any]) -> dict[str, Any]:
-    """Compute SMA-20 locally when the provider does not supply indicators."""
-    if entry.get("sma_20") is not None:
-        return entry
-    closes = [b["close"] for b in entry.get("bars") or [] if b.get("close") is not None]
-    if len(closes) >= SMA_PERIOD:
+    """Compute SMA-20 and RSI-14 locally when the provider does not supply them."""
+    closes = _closes(entry)
+    if entry.get("sma_20") is None and len(closes) >= SMA_PERIOD:
         entry["sma_20"] = round(sum(closes[-SMA_PERIOD:]) / SMA_PERIOD, 4)
+    indicators = entry.get("indicators") if isinstance(entry.get("indicators"), dict) else {}
+    if not any(str(key).startswith("rsi") for key in indicators):
+        rsi = _rsi_14(closes)
+        if rsi is not None:
+            indicators = dict(indicators)
+            indicators["rsi_14"] = rsi
+            entry["indicators"] = indicators
     return entry
 
 

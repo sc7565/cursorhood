@@ -57,6 +57,8 @@ def load_class_template(asset_class: str) -> tuple[str, LimitsConfig, BotAppConf
     app = BotAppConfig(
         cycle_interval_seconds=600 if kind == "option" else 300,
         cursor_model=DEFAULT_API_MODEL,
+        model_provider="local",
+        provider_model="qwen2.5-1.5b",
         auto_start_scheduler=False,
         scheduler_enabled=True,
         simulation_mode=True,
@@ -64,7 +66,10 @@ def load_class_template(asset_class: str) -> tuple[str, LimitsConfig, BotAppConf
     )
     app_path = folder / "app.yaml"
     if app_path.exists():
-        app = BotAppConfig.model_validate(yaml.safe_load(app_path.read_text(encoding="utf-8")) or {})
+        loaded = BotAppConfig.model_validate(yaml.safe_load(app_path.read_text(encoding="utf-8")) or {})
+        loaded.model_provider = "local"
+        loaded.provider_model = loaded.provider_model or "qwen2.5-1.5b"
+        app = loaded
     return strategy, limits, app
 
 
@@ -275,6 +280,18 @@ class SettingsService:
     def save_massive_api_key(self, api_key: str) -> None:
         set_secret("MASSIVE_API_KEY", api_key)
 
+    def get_anthropic_api_key(self) -> str | None:
+        return get_secret("ANTHROPIC_API_KEY")
+
+    def save_anthropic_api_key(self, api_key: str) -> None:
+        set_secret("ANTHROPIC_API_KEY", api_key)
+
+    def get_gemini_api_key(self) -> str | None:
+        return get_secret("GEMINI_API_KEY")
+
+    def save_gemini_api_key(self, api_key: str) -> None:
+        set_secret("GEMINI_API_KEY", api_key)
+
     def mask_key(self, key: str | None) -> str | None:
         if not key:
             return None
@@ -285,12 +302,21 @@ class SettingsService:
     def to_connections_dict(self) -> dict[str, Any]:
         via_cursor = use_cursor_mcp_mode()
         has_token = TokenStore().is_connected()
+        from src.model_catalog import provider_ready
+
+        ready = provider_ready()
         return {
             "connections": {
                 "cursor_api_key_set": bool(self.get_cursor_api_key()),
                 "cursor_api_key_masked": self.mask_key(self.get_cursor_api_key()),
+                "anthropic_api_key_set": bool(self.get_anthropic_api_key()),
+                "anthropic_api_key_masked": self.mask_key(self.get_anthropic_api_key()),
+                "gemini_api_key_set": bool(self.get_gemini_api_key()),
+                "gemini_api_key_masked": self.mask_key(self.get_gemini_api_key()),
                 "massive_api_key_set": bool(self.get_massive_api_key()),
                 "massive_api_key_masked": self.mask_key(self.get_massive_api_key()),
+                "qwen_ready": ready["local"],
+                "provider_ready": any(ready.values()),
                 "robinhood_via_cursor": via_cursor,
                 "robinhood_has_token": has_token,
                 "robinhood_connected": has_token,

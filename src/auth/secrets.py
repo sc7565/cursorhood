@@ -12,6 +12,8 @@ SERVICE_NAME = "robinhood-agentic-bot"
 ACCOUNTS = {
     "CURSOR_API_KEY": "cursor-api-key",
     "MASSIVE_API_KEY": "massive-api-key",
+    "ANTHROPIC_API_KEY": "anthropic-api-key",
+    "GEMINI_API_KEY": "gemini-api-key",
 }
 
 

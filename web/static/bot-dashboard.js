@@ -1160,6 +1160,68 @@ async function loadCursorApiModels(selectedId) {
   }
 }
 
+let providerCatalog = null;
+let savedCursorModel = "";
+
+function providerReady(id, catalog) {
+  return !!(catalog?.ready?.[id] || catalog?.providers?.[id]?.ready);
+}
+
+function fillDirectModels(provider, selectedId) {
+  const select = document.getElementById("model");
+  const info = providerCatalog?.providers?.[provider] || { models: [], default: selectedId };
+  select.innerHTML = "";
+  (info.models || []).forEach((entry) => {
+    const opt = document.createElement("option");
+    opt.value = entry.id;
+    opt.textContent = entry.label || entry.id;
+    select.appendChild(opt);
+  });
+  const wanted = selectedId || info.default || "";
+  if (wanted && ![...select.options].some((opt) => opt.value === wanted)) {
+    const opt = document.createElement("option");
+    opt.value = wanted;
+    opt.textContent = wanted;
+    select.appendChild(opt);
+  }
+  if (wanted) select.value = wanted;
+  updateModelBillingWarning();
+}
+
+async function loadProviderChoices(app) {
+  const select = document.getElementById("provider");
+  if (!select) return;
+  providerCatalog = await api("/api/settings/providers");
+  savedCursorModel = app.cursor_model || "";
+  const current = app.model_provider || "cursor";
+  const labels = { cursor: "Cursor", anthropic: "Claude", gemini: "Gemini", local: "Qwen" };
+  select.innerHTML = "";
+  ["cursor", "anthropic", "gemini", "local"].forEach((id) => {
+    if (!providerReady(id, providerCatalog) && id !== current) return;
+    const opt = document.createElement("option");
+    opt.value = id;
+    opt.textContent = labels[id];
+    select.appendChild(opt);
+  });
+  if (![...select.options].some((opt) => opt.value === current)) {
+    const opt = document.createElement("option");
+    opt.value = current;
+    opt.textContent = labels[current] || current;
+    select.appendChild(opt);
+  }
+  select.value = current;
+  if (current === "cursor") await loadCursorApiModels(app.cursor_model);
+  else fillDirectModels(current, app.provider_model);
+}
+
+async function onProviderChange() {
+  const provider = document.getElementById("provider")?.value || "cursor";
+  const hint = document.getElementById("model")?.nextElementSibling;
+  if (hint) hint.classList.toggle("d-none", provider !== "cursor");
+  if (provider === "cursor") await loadCursorApiModels(savedCursorModel);
+  else fillDirectModels(provider, providerCatalog?.providers?.[provider]?.default || "");
+}
+
 async function loadBotConfig() {
   const s = await api(settingsBase);
   document.getElementById("bot-name").value = s.name || "";
@@ -1173,9 +1235,7 @@ async function loadBotConfig() {
   document.getElementById("market-hours").checked = l.market_hours_only;
   const a = s.app;
   document.getElementById("interval").value = a.cycle_interval_seconds;
-  await loadCursorApiModels(a.cursor_model);
-  if (a.cursor_model) document.getElementById("model").value = a.cursor_model;
-  updateModelBillingWarning();
+  await loadProviderChoices(a);
   document.getElementById("auto-start").checked = a.auto_start_scheduler;
   const simEl = document.getElementById("simulation-mode");
   if (simEl) simEl.checked = !!a.simulation_mode;
@@ -1412,10 +1472,14 @@ async function saveBotConfig() {
     body: JSON.stringify(limitsPayload),
   });
   const simCash = parseOptionalMoney(document.getElementById("sim-cash-start")?.value);
+  const provider = document.getElementById("provider")?.value || "cursor";
   const modelValue = document.getElementById("model").value;
+  if (provider === "cursor") savedCursorModel = modelValue;
   const appPayload = {
     cycle_interval_seconds: +document.getElementById("interval").value,
-    cursor_model: modelValue,
+    model_provider: provider,
+    cursor_model: provider === "cursor" ? modelValue : savedCursorModel,
+    provider_model: provider === "cursor" ? "" : modelValue,
     auto_start_scheduler: document.getElementById("auto-start").checked,
     scheduler_enabled: true,
       simulation_mode: document.getElementById("simulation-mode")?.checked ?? false,

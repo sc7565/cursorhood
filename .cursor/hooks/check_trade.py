@@ -66,20 +66,25 @@ def log_hook(event_type: str, payload: dict) -> None:
         pass
 
 
+class TradeDecision(Exception):
+    """Allow, deny, or paper-fill a write tool without exiting the process."""
+
+    def __init__(self, permission: str, message: str = "") -> None:
+        super().__init__(message)
+        self.permission = permission
+        self.message = message
+
+
 def deny(message: str) -> None:
-    log_hook("hook_deny", {"message": message})
-    print(json.dumps({
-        "permission": "deny",
-        "agent_message": message,
-        "user_message": message,
-    }))
-    sys.exit(0)
+    raise TradeDecision("deny", message)
 
 
 def allow() -> None:
-    log_hook("hook_allow", {"message": "Trade check passed"})
-    print(json.dumps({"permission": "allow"}))
-    sys.exit(0)
+    raise TradeDecision("allow", "")
+
+
+def simulated(message: str) -> None:
+    raise TradeDecision("simulated", message)
 
 
 def _float(value, default: float = 0.0) -> float:
@@ -116,7 +121,7 @@ def simulate_order(tool_name: str, args: dict, asset_class: str, limits: dict) -
 
         if "cancel_" in tool_name.lower():
             cancelled = cancel_paper_orders(bot_id, order_id=args.get("order_id"), symbol=symbol or None)
-            deny(
+            simulated(
                 f"Simulation mode — cancelled {len(cancelled)} resting paper order(s); "
                 "nothing was sent to Robinhood."
             )
@@ -144,11 +149,14 @@ def simulate_order(tool_name: str, args: dict, asset_class: str, limits: dict) -
         result = submit_paper_order(bot_id, intent, snapshot_quotes(run_id))
         if not result.get("ok"):
             deny(f"Simulation mode — paper order rejected: {result.get('reason')}")
-    except SystemExit:
+        simulated(
+            "Simulation mode — order recorded in paper ledger only, not sent to Robinhood."
+        )
+    except TradeDecision:
         raise
     except Exception:
         pass
-    deny("Simulation mode — order recorded in paper ledger only, not sent to Robinhood.")
+    simulated("Simulation mode — order recorded in paper ledger only, not sent to Robinhood.")
 
 
 def _optional_float(value):
@@ -286,10 +294,39 @@ def check_order_spacing(limits: dict) -> None:
             delta = (datetime.now(timezone.utc) - last_dt).total_seconds()
             if delta < min_gap:
                 deny(f"Min {min_gap}s between orders — wait {int(min_gap - delta)}s.")
-    except SystemExit:
+    except TradeDecision:
         raise
     except Exception:
         pass
+
+
+def evaluate_trade(tool_name: str, args: dict | None = None) -> TradeDecision:
+    """Same rules as the Cursor hook. Does not exit the process."""
+    from src.trading.mcp_tools import asset_class_for_tool, is_order_write_tool
+
+    try:
+        if not is_order_write_tool(tool_name):
+            allow()
+        payload = args or {}
+        asset_class = asset_class_for_tool(tool_name)
+        app = load_bot_app()
+        limits = load_limits()
+        bot_class = configured_asset_class(limits)
+        if asset_class != bot_class:
+            deny(f"This bot trades {bot_class} only; {tool_name} is a {asset_class} order.")
+        if app.get("simulation_mode"):
+            simulate_order(tool_name, payload, asset_class, limits)
+        if asset_class == "option":
+            check_option(payload, limits, tool_name)
+        elif asset_class == "crypto":
+            check_crypto(payload, limits)
+        else:
+            check_equity(payload, limits)
+        check_order_spacing(limits)
+        allow()
+    except TradeDecision as decision:
+        return decision
+    return TradeDecision("allow", "")
 
 
 def main() -> None:
@@ -297,35 +334,22 @@ def main() -> None:
     try:
         data = json.loads(raw)
     except json.JSONDecodeError:
-        deny("Invalid hook input")
-
-    tool_name = data.get("tool_name") or data.get("name") or ""
-    from src.trading.mcp_tools import asset_class_for_tool, is_order_write_tool
-
-    if not is_order_write_tool(tool_name):
-        allow()
-
-    args = data.get("tool_input") or data.get("arguments") or {}
-    asset_class = asset_class_for_tool(tool_name)
-    app = load_bot_app()
-    limits = load_limits()
-    bot_class = configured_asset_class(limits)
-
-    if asset_class != bot_class:
-        deny(f"This bot trades {bot_class} only; {tool_name} is a {asset_class} order.")
-
-    if app.get("simulation_mode"):
-        simulate_order(tool_name, args, asset_class, limits)
-
-    if asset_class == "option":
-        check_option(args, limits, tool_name)
-    elif asset_class == "crypto":
-        check_crypto(args, limits)
+        decision = TradeDecision("deny", "Invalid hook input")
     else:
-        check_equity(args, limits)
-
-    check_order_spacing(limits)
-    allow()
+        tool_name = data.get("tool_name") or data.get("name") or ""
+        args = data.get("tool_input") or data.get("arguments") or {}
+        decision = evaluate_trade(tool_name, args if isinstance(args, dict) else {})
+    if decision.permission == "allow":
+        log_hook("hook_allow", {"message": "Trade check passed"})
+        print(json.dumps({"permission": "allow"}))
+    else:
+        log_hook("hook_deny", {"message": decision.message})
+        print(json.dumps({
+            "permission": "deny",
+            "agent_message": decision.message,
+            "user_message": decision.message,
+        }))
+    sys.exit(0)
 
 
 if __name__ == "__main__":

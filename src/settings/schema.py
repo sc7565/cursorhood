@@ -138,6 +138,10 @@ class BotAppConfig(BaseModel):
 
     cursor_model: str = DEFAULT_API_MODEL
 
+    model_provider: Literal["cursor", "anthropic", "gemini", "local"] = "cursor"
+
+    provider_model: str = ""
+
     auto_start_scheduler: bool = False
 
     scheduler_enabled: bool = True
@@ -183,6 +187,19 @@ class BotAppConfig(BaseModel):
     def strip_cursor_model(cls, v: str) -> str:
 
         return normalize_cursor_model(str(v))
+
+    @field_validator("model_provider", mode="before")
+    @classmethod
+    def normalize_provider(cls, v: object) -> str:
+        raw = str(v or "cursor").strip().lower()
+        if raw in ("cursor", "anthropic", "gemini", "local"):
+            return raw
+        return "cursor"
+
+    @field_validator("provider_model", mode="before")
+    @classmethod
+    def strip_provider_model(cls, v: object) -> str:
+        return str(v or "").strip()
 
 
 

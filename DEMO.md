@@ -30,18 +30,19 @@ The footer is the whole console, not one bot. **Stack** is what the app is built
 
 ![Dashboard configuration: connection chips, account capabilities, and API key fields](web/images/demo/Dashboard-Settings-Cursorhood.png)
 
-Connections are shared. Every bot uses the same Cursor key and the same Robinhood account.
+Connections are shared. Every bot uses the same Robinhood account. Model providers are also shared: set them up here, then pick one on each bot.
 
-The green chips are a health check:
+The chips are a health check:
 
-- **Cursor key** is saved (in the OS keyring or `.env`).
+- **Cursor**, **Claude**, and **Gemini** are saved when that key is in the OS keyring or `.env`. A missing key is not an error. Only the providers you want need a key.
+- **Qwen** is ready after the onboard model file is downloaded. Update checks Hugging Face for a newer lightweight revision. **Test Qwen** loads the file and asks for a short reply. Crypto cycles use hourly SMA-20 and RSI-14 computed from Yahoo or Massive bars, because Robinhood’s equity history tools do not return crypto pairs.
 - **Massive** is optional last-resort market data, used only after Robinhood and Yahoo fail to return bars. The free tier is 5 calls per minute.
 - **Robinhood token** means desktop OAuth completed.
 - **Cursor MCP** means the console can also reach Robinhood through Cursor’s MCP connection if you turn **Use Cursor MCP** on.
 
 **Account capabilities** come from the live tool catalog. **76 MCP tools** is how many tools this account can see. The chips beside it (Equities, Options, Crypto, Market data, Watchlists, Scanners, Alerts) are the groups those tools fall into. A bot still only receives the tools for its own asset class.
 
-Leave a key field blank to keep the key already saved. **Save & validate** checks the Cursor key. **Save Massive key** stores the Massive key. **Connect Robinhood** opens the browser login. **Test MCP** and **Test Massive** check those connections without changing keys. **Restart server** reloads the process. **Disconnect** drops the Robinhood token.
+Leave a key field blank to keep the key already saved. **Save & validate** checks the Cursor key. **Save Claude key** and **Save Gemini key** store those keys and test them. **Download Qwen** fetches the model the first time. **Update Qwen** replaces it only after a newer recommended file finishes downloading. **Test Qwen** asks the local model for a short reply. **Save Massive key** stores the Massive key. **Connect Robinhood** opens the browser login. **Test MCP** and **Test Massive** check those connections without changing keys. **Restart server** reloads the process. **Disconnect** drops the Robinhood token.
 
 ## RobinBot — crypto
 

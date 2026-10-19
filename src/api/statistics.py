@@ -28,6 +28,14 @@ async def statistics() -> dict[str, Any]:
     store = Store()
     stats = all_stats()
     usage = store.usage_counters()
+    try:
+        from runner.providers.qwen_model import local_snapshot
+
+        qwen = dict(usage.get("qwen") or {})
+        qwen.update(local_snapshot())
+        usage["qwen"] = qwen
+    except Exception:
+        usage.setdefault("qwen", {})
     footer = await get_footer_info()
     mgr = get_bot_manager()
     bots_meta = []
@@ -43,6 +51,8 @@ async def statistics() -> dict[str, Any]:
                 "asset_class": snap.get("asset_class"),
                 "simulation_mode": snap.get("simulation_mode"),
                 "cursor_model": snap.get("cursor_model"),
+                "model_provider": snap.get("model_provider"),
+                "provider_model": snap.get("provider_model"),
                 "scheduler": sched,
                 "stats": stats["bots"].get(bot["id"]) or {},
             }

@@ -218,6 +218,15 @@ function cursorModelLabel(modelId) {
   return cursorModelLabels.map?.get(id) || humanizeModelId(id);
 }
 
+function providerModelLabel(bot) {
+  const provider = bot?.model_provider || "cursor";
+  const names = { cursor: "Cursor", anthropic: "Claude", gemini: "Gemini", local: "Qwen" };
+  const modelId = provider === "cursor" ? bot?.cursor_model : bot?.provider_model;
+  const model = provider === "cursor" ? cursorModelLabel(modelId) : humanizeModelId(modelId);
+  const name = names[provider] || provider;
+  return model ? `${name} · ${model}` : name;
+}
+
 function loadCursorModelLabels() {
   if (cursorModelLabels.map) return Promise.resolve(cursorModelLabels.map);
   if (!cursorModelLabels.pending) {

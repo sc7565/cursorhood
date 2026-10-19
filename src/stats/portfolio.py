@@ -284,31 +284,19 @@ def enrich_bot_card_stats(
     stats: dict[str, Any],
     quotes_payload: Any | None = None,
 ) -> dict[str, Any]:
-    """Use paper ledger totals/series on main dashboard cards when sim mode is on."""
-    from src.simulation.ledger import build_simulation_overview, is_simulation_mode
+    """Use the stored paper series on main dashboard cards. Do not replay history or fetch quotes."""
+    from src.simulation.ledger import get_ledger, is_simulation_mode
 
     if not is_simulation_mode(bot_id):
         return stats
 
     out = dict(stats)
-    sim = build_simulation_overview(bot_id, quotes_payload)
-    if sim and sim.get("portfolio"):
-        out["managed_portfolio_value"] = sim["portfolio"].get("total_value")
-        perf = sim.get("performance") or {}
-        sim_series = perf.get("portfolio_series") or []
-        if sim_series:
-            summary = sim.get("summary") or {}
-            enriched: list[dict[str, Any]] = []
-            for point in sim_series:
-                row = dict(point)
-                if summary.get("invested_value") is not None:
-                    row.setdefault("holdings_value", summary["invested_value"])
-                if summary.get("total_unrealized_pl") is not None:
-                    row.setdefault("unrealized_pl", summary["total_unrealized_pl"])
-                enriched.append(row)
-            out["portfolio_series"] = enriched
-        if perf.get("trades_placed") is not None:
-            out["trades_placed"] = perf["trades_placed"]
+    series = [row for row in (get_ledger(bot_id).get("series") or []) if isinstance(row, dict)]
+    if series:
+        last_value = series[-1].get("value")
+        if last_value is not None:
+            out["managed_portfolio_value"] = last_value
+        out["portfolio_series"] = series[-30:]
     elif out.get("latest_portfolio_value") is not None:
         out["managed_portfolio_value"] = out["latest_portfolio_value"]
     return out

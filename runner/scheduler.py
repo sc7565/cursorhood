@@ -241,10 +241,9 @@ class Scheduler:
         return run_id
 
     async def _execute_cursor_run(self, run_id: int) -> None:
-        api_key = self.settings.get_cursor_api_key()
-        if not api_key:
-            raise RuntimeError("CURSOR_API_KEY not configured")
-
+        app = self.settings.read_bot_app()
+        provider = app.model_provider or "cursor"
+        self.store.set_run_provider(run_id, provider)
         via_cursor = use_cursor_mcp_mode()
         token = self.tokens.get_access_token()
         ready, reason = runner_trading_ready(token, via_cursor)
@@ -284,11 +283,41 @@ class Scheduler:
                     {"ok": False, "error": snapshot.get("error", "Prefetch failed")},
                 )
 
-        app = self.settings.read_bot_app()
         prompt = build_cycle_prompt(
             bot_id=self.bot_id,
             trading_snapshot=snapshot if snapshot.get("ok") else None,
         )
+        if provider != "cursor":
+            from runner.providers.dispatch import run_direct_provider
+
+            limits = self.settings.read_limits()
+            outcome_result = await run_direct_provider(
+                provider=provider,
+                model=app.provider_model,
+                prompt=prompt,
+                asset_class=limits.asset_class,
+                run_id=run_id,
+                token=token,
+            )
+            finalize_run_record(
+                self.store,
+                run_id,
+                outcome_result,
+                None,
+                bot_id=self.bot_id,
+            )
+            stored = self.store.get_run(run_id) or {}
+            emit_agent_event(
+                run_id,
+                self.bot_id,
+                "run_end",
+                {"status": stored.get("status") or "finished", "provider": provider},
+            )
+            return
+
+        api_key = self.settings.get_cursor_api_key()
+        if not api_key:
+            raise RuntimeError("CURSOR_API_KEY not configured")
 
         try:
             from runner.cursor_agent import (

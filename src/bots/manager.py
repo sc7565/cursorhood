@@ -84,6 +84,8 @@ class BotManager:
             "asset_class": limits.asset_class,
             "simulation_mode": app.simulation_mode,
             "cursor_model": app.cursor_model,
+            "model_provider": app.model_provider,
+            "provider_model": app.provider_model,
             "scheduler": {
                 "started": started,
                 "paused": paused,

@@ -2,9 +2,9 @@
 
 ![Dashboard overview: four bot cards with portfolio values, run counts, and scheduler controls](web/images/demo/Dashboard-Overview-Cursorhood.png)
 
-**Cursorhood Agentic Trading Console** is a local web console for [Robinhood Agentic Trading](https://robinhood.com/us/en/agentic-trading). It runs [Cursor](https://cursor.com) agents against the official Robinhood MCP server at `https://agent.robinhood.com/mcp/trading`, with a dashboard, risk limits, paper trading, and optional extra market data.
+**Cursorhood Agentic Trading Console** is a local web console for [Robinhood Agentic Trading](https://robinhood.com/us/en/agentic-trading). Each cycle can run on Cursor, Claude, Gemini, or the onboard Qwen model, then talk to the official Robinhood MCP server at `https://agent.robinhood.com/mcp/trading`. The dashboard, risk limits, and paper trading stay on your machine.
 
-Cursor’s multi-agent setup is the point: you can run several bots at once and give each the model that matches how you want it to trade — a fast Composer cycle for dip-buys, a heavier Claude or GPT model for options or research, Auto when you want included plan usage. One key, many specialists.
+You can run several bots at once and give each the provider that matches how you want it to trade. Cursor still offers a fast Composer cycle, included-plan Auto, or a heavier model billed through Cursor. Claude and Gemini use your own API keys and do not draw Cursor usage. Qwen 2.5 1.5B runs on this computer with no key.
 
 You keep the process on your machine. The agents trade only in your **Agentic account** (separate from your main Robinhood portfolio), and only after the local risk hook allows the order.
 
@@ -12,7 +12,7 @@ See [DEMO.md](DEMO.md) for a walkthrough of the console, and [CHANGELOG.md](CHAN
 
 ## What you can do
 
-- Run **multiple strategy bots** side by side, each with its own markdown strategy, risk limits, schedule, and **Cursor model** — pick the model that fits that bot’s pace and asset class.
+- Run **multiple strategy bots** side by side, each with its own markdown strategy, risk limits, schedule, and **model provider** — Cursor, Claude, Gemini, or onboard Qwen.
 - Start in **simulation mode** — paper fills against a multi-asset ledger (equities, options, crypto) with FIFO realized P&L, resting limit/stop orders, and optional T+N settlement. Turn simulation off only when you are ready for live Agentic trades.
 - Trade from a **static symbol list**, one of your Robinhood **watchlists**, a popular list, or a saved **scan**.
 - Pick **one asset class per bot** — equities, single-leg options, or crypto. Crypto bots keep cycling 24/7 instead of sleeping at the equity close.
@@ -24,7 +24,11 @@ Trades never bypass `.cursor/hooks/check_trade.py`. Uncertain setups skip the tr
 ## Requirements
 
 - Python 3.11+
-- A [Cursor API key](https://cursor.com/settings) (cycles bill as **API usage**, not IDE Auto/Composer quota)
+- One model provider:
+  - **Onboard Qwen** — downloaded on first use into `data/models/` (about 1 GB, Apache-2.0). Install the local extra when you select it: `pip install -e ".[local]"`.
+  - **Claude** — an [Anthropic API key](https://platform.claude.com/settings/keys).
+  - **Gemini** — a [Google AI Studio API key](https://aistudio.google.com/apikey). That key uses your own quota, including the free tier until you turn on billing.
+  - **Cursor** — a [Cursor API key](https://cursor.com/settings). Cursor cycles bill as **API usage**, not IDE Auto/Composer quota, except Auto, Composer, and Cursor Grok.
 - [Robinhood Agentic Trading](https://robinhood.com/us/en/agentic-trading) access and a **funded Agentic account**
 - Optional: [Massive API key](https://massive.com/docs/rest/quickstart) if you want Massive as a last-resort fallback when Robinhood and Yahoo historicals are unavailable (free tier: 5 calls/minute)
 
@@ -40,7 +44,7 @@ python -m venv .venv
 pip install -e .
 
 copy .env.example .env
-# Set CURSOR_API_KEY in .env (optional: MASSIVE_API_KEY)
+# Optional keys: CURSOR_API_KEY, ANTHROPIC_API_KEY, GEMINI_API_KEY, MASSIVE_API_KEY
 
 python -m runner.main
 ```
@@ -56,7 +60,7 @@ Open **http://127.0.0.1:8765/** in your browser. Stop the server with **Ctrl+C**
 | URL | Purpose |
 |-----|---------|
 | `/` | Dashboard — bots, capability chips, start/pause/stop |
-| `/?tab=config` | Shared connections — Cursor, Massive, Robinhood OAuth |
+| `/?tab=config` | Shared connections — Cursor, Claude, Gemini, Qwen, Massive, Robinhood OAuth |
 | `/bots/{id}` | Bot console — portfolio, scheduler, risk, paper trading |
 | `/bots/{id}/agents` | Run history and live activity |
 | `/research` | Symbol search, reports, scanners, watchlists |
@@ -67,7 +71,7 @@ Legacy paths (`/setup`, `/settings`, `/agents`) redirect to the routes above.
 
 ### First-run checklist
 
-1. **Cursor key** — paste it on **Configuration**, or put `CURSOR_API_KEY` in `.env`.
+1. **A model provider** — on **Configuration**, download Qwen, or paste a Claude, Gemini, or Cursor key. A bot can use a provider only after that setup succeeds. New bots start on Qwen.
 2. **Connect Robinhood** — **Configuration → Connect Robinhood** (desktop OAuth). If that fails, connect the MCP in Cursor (`Settings → Tools & MCPs → https://agent.robinhood.com/mcp/trading`) and enable **Use Cursor MCP**.
 3. **Confirm tools** — **Test Robinhood** should report the live catalog (currently 79 tools). Capability chips on the dashboard show which asset classes your account can reach.
 4. **Leave simulation on** until you trust the strategy. Default bots start in paper mode with `$500` simulated cash.
@@ -87,7 +91,7 @@ The console has no login: it trusts whoever can reach the port. Bind to loopback
 - **Origin pinning** rejects cross-site `POST`s that would start, pause, or reset a bot (CSRF).
 - **Host pinning** rejects DNS-rebinding `Host` headers so a hijacked hostname cannot read settings.
 - Responses include `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, and `Permissions-Policy`. HTML stays `no-cache`; `/static` and `/locales` cache for a day (assets are already cache-busted with `?v=`).
-- Settings APIs return masked keys (`cursor_api_key_masked`), never the raw secret. Cursor and Massive keys are stored in the OS keyring (service `robinhood-agentic-bot`); process env still wins for CI. Keys are not written to SQLite.
+- Settings APIs return masked keys, never the raw secret. Cursor, Claude, Gemini, and Massive keys are stored in the OS keyring (service `robinhood-agentic-bot`); process env still wins for CI. Keys are not written to SQLite.
 - WebSocket `/ws` accepts only the same origin set as HTTP writes.
 
 To expose the dashboard beyond loopback, set `DASHBOARD_ALLOWED_HOSTS` and `DASHBOARD_ALLOWED_ORIGINS`. Do not put this process on the public internet.
@@ -99,8 +103,8 @@ Each scheduled run:
 1. Resolves the bot’s symbol universe (static list, watchlist, popular list, or scan).
 2. Prefetches portfolio, holdings, quotes, technicals, and (when enabled) option/crypto positions.
 3. Builds a bounded **Context** JSON — size depends on the bot’s `context_profile` (`minimal` by default).
-4. Starts a Cursor agent with only the MCP tool categories that bot needs.
-5. The agent may review then place an order, or skip. Every order hits the risk hook first.
+4. Runs the bot’s provider. Cursor starts a Cursor agent. Claude and Gemini run a tool loop over the same MCP tools. Qwen returns one JSON decision, which the runner turns into a checked order. On crypto, that decision uses the hourly SMA-20 and RSI-14 in Context. Options bots may select Qwen; the prompt tells it to skip unless the context is a plain decision.
+5. Every live or paper order hits the same risk check as `.cursor/hooks/check_trade.py`. A denied order comes back as the tool result, and the cycle logs `none`.
 6. In simulation, the paper broker fills or rests the order; nothing is sent to Robinhood. In live mode, the order goes to your Agentic account.
 7. The agent must `log_event` so the dashboard and statistics stay in sync.
 
@@ -112,13 +116,26 @@ Configure shared credentials on **Configuration** (`/?tab=config`):
 
 | Connection | Purpose |
 |------------|---------|
-| **Cursor API key** | Powers agent cycles via the Cursor SDK |
+| **Cursor API key** | Optional. Powers cycles through the Cursor SDK |
+| **Claude API key** | Optional. [Create a key](https://platform.claude.com/settings/keys), paste it, Save, then Test. Uses your Anthropic account |
+| **Gemini API key** | Optional. [Create a key](https://aistudio.google.com/apikey), paste it, Save, then Test. Uses your AI Studio quota |
+| **Onboard Qwen** | Free local model. Download when the file is missing. Update when a newer lightweight revision is available. **Test Qwen** checks that the file answers. No key |
 | **Massive API key** | Optional last-resort fallback for bars after Robinhood and Yahoo |
 | **Robinhood** | OAuth to your Agentic account |
 
-### Cursor models (multi-agent)
+### Models
 
-Each bot is its own Cursor agent. That is how you mix styles without forcing one model onto every strategy:
+Set up providers on the shared **Configuration** page. A bot’s Configuration tab lists only the providers that are ready: Cursor when a Cursor key is saved, Claude when an Anthropic key is saved, Gemini when a Gemini key is saved, and Qwen when the model file is ready. The second dropdown is that provider’s model list. Dashboard and statistics cards show the provider and model.
+
+If a bot still points at a provider whose key or model file was removed, the cycle logs `none` and does not fall back to Cursor.
+
+Claude defaults to Haiku, with Sonnet and Opus as heavier choices. Gemini defaults to Flash, with Pro as the heavier choice. Qwen is the single onboard model, `qwen2.5-1.5b`. The local extra (`llama-cpp-python`) is required only when a bot uses Qwen. A missing wheel or a missing file logs `none` instead of stopping the scheduler.
+
+Existing bots stay on Cursor until you change them. New bots default to Qwen.
+
+#### Cursor models
+
+Each Cursor bot is its own agent. That is how you mix styles without forcing one Cursor model onto every strategy:
 
 | Fit | Typical choice | Why |
 |-----|----------------|-----|
@@ -138,7 +155,9 @@ Cycles use the **Cursor SDK with your API key**. Most third-party models bill **
 
 Bars and indicators resolve **Robinhood first** (`get_equity_historicals` + `get_equity_technical_indicators`), then **Yahoo**, then **Massive** if a key is set and both earlier sources failed. Each symbol’s entry carries a `provider` field so you can see the source. Native Robinhood indicators replace the locally computed SMA-20 when they are present; local math stays as the fallback.
 
-Bots emit only the indicators their strategy text mentions (RSI, MACD, Bollinger, ATR, VWAP, EMA, SMA-50/200). Unused indicators cost nothing.
+Robinhood’s equity history and indicator tools do not return crypto pairs. Those bars come from Yahoo, then Massive. SMA-20 and RSI-14 are computed from the closes when the provider does not supply them.
+
+Bots emit only the indicators their strategy text mentions (RSI, MACD, Bollinger, ATR, VWAP, EMA, SMA-50/200). Unused indicators cost nothing. Statistics lists Qwen cycles and tokens separately from Cursor usage.
 
 You can set a Massive key in `.env` or from the console (**Save Massive Key** / **Test Massive**). With `MASSIVE_USE_SMA_ENDPOINT=true` (default), each Massive call returns hourly bars **and** SMA-20 via the [SMA indicator API](https://massive.com/docs/rest/stocks/technical-indicators/simple-moving-average).
 
@@ -148,7 +167,9 @@ Copy `.env.example` to `.env`. Keys can also be saved from the Configuration tab
 
 | Variable | Default | Description |
 |----------|---------|-------------|
-| `CURSOR_API_KEY` | — | Cursor agent API key (required) |
+| `CURSOR_API_KEY` | — | Cursor agent API key (optional; required only for bots whose provider is Cursor) |
+| `ANTHROPIC_API_KEY` | — | Claude API key (optional) |
+| `GEMINI_API_KEY` | — | Gemini API key (optional) |
 | `MASSIVE_API_KEY` | — | Massive REST API key (optional last-resort after Robinhood and Yahoo) |
 | `MASSIVE_API_BASE_URL` | `https://api.massive.com` | Massive API base URL |
 | `MASSIVE_RATE_LIMIT_PER_MINUTE` | `5` | Client-side rate limit |
@@ -161,6 +182,8 @@ Copy `.env.example` to `.env`. Keys can also be saved from the Configuration tab
 
 ```env
 CURSOR_API_KEY=your_cursor_key
+ANTHROPIC_API_KEY=your_anthropic_key
+GEMINI_API_KEY=your_gemini_key
 MASSIVE_API_KEY=your_massive_key
 SSL_VERIFY=false
 ```
@@ -231,7 +254,7 @@ UI copy lives in `locales/en.json`. The web app loads strings via `web/static/i1
 ## Project layout
 
 ```
-runner/              Entry point, scheduler, cycle prompts
+runner/              Entry point, scheduler, cycle prompts, direct providers
 src/api/             FastAPI routes and WebSocket
 src/trading/         MCP registry, market data, watchlists, options, crypto, research
 src/simulation/      Paper broker (engine, positions, fills, accounting)
@@ -248,7 +271,7 @@ AGENTS.md            Agent playbook for automated cycles
 
 ## Support this project
 
-The source in this repository stays free under the MIT license, including the `v0.2.0` tag. A packaged Windows build is sold separately for **$79** once. That paid line is developed in private, already contains Python and the Cursor bridge, and is not published on this branch. The purchase link is a Stripe Payment Link created from the seller’s Stripe account. Venmo below is a tip, not the purchase.
+The source in this repository stays free under the MIT license, including the `v0.2.0` tag. A packaged Windows build is sold separately for **$79** once. That paid line is developed in private, already contains Python, the Cursor bridge, and the onboard Qwen model, and is not published on this branch. The purchase link is a Stripe Payment Link created from the seller’s Stripe account. Venmo below is a tip, not the purchase.
 
 Two easy ways to support the free console:
 

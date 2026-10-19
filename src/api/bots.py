@@ -11,6 +11,8 @@ from src.settings.schema import BotUpdate, CreateBotBody, ResetSimulationBody, S
 
 router = APIRouter(prefix="/api/bots", tags=["bots"])
 store = Store()
+_BOT_CARDS_LOCK = asyncio.Lock()
+_BOT_CARDS_CACHE: dict[str, Any] | None = None
 
 
 def _build_bot_cards() -> list[dict[str, Any]]:
@@ -47,16 +49,32 @@ def _minimal_bot_cards() -> list[dict[str, Any]]:
 
 @router.get("")
 async def list_bots() -> dict[str, Any]:
+    global _BOT_CARDS_CACHE
+    async with _BOT_CARDS_LOCK:
+        return await _list_bots_locked()
+
+
+async def _list_bots_locked() -> dict[str, Any]:
+    global _BOT_CARDS_CACHE
+    degraded = False
     try:
         bots = await asyncio.wait_for(asyncio.to_thread(_build_bot_cards), timeout=10.0)
+        _BOT_CARDS_CACHE = {"bots": bots}
     except RuntimeError:
         bots = []
         for row in store.list_bots():
             bots.append({"id": row["id"], "name": row["name"], "stats": {}, "scheduler": {}})
     except asyncio.TimeoutError:
-        bots = await asyncio.to_thread(_minimal_bot_cards)
+        if _BOT_CARDS_CACHE is not None:
+            bots = _BOT_CARDS_CACHE["bots"]
+        else:
+            bots = await asyncio.to_thread(_minimal_bot_cards)
+            degraded = True
 
-    return {"bots": bots}
+    payload: dict[str, Any] = {"bots": bots}
+    if degraded:
+        payload["degraded"] = True
+    return payload
 
 
 @router.post("")

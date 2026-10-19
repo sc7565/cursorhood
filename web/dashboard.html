@@ -65,12 +65,36 @@
             <input id="cursor-key" type="password" class="form-control form-control-sm" data-i18n-placeholder="dashboard.cursorKeyPlaceholder" />
           </div>
           <div class="mb-3">
+            <label class="form-label" data-i18n="dashboard.claudeKeyLabel">Claude API key</label>
+            <input id="claude-key" type="password" class="form-control form-control-sm" data-i18n-placeholder="dashboard.claudeKeyPlaceholder" />
+            <div class="form-text"><span data-i18n="dashboard.claudeKeyHint">Create a key at platform.claude.com/settings/keys, paste it here, then Save and Test. This uses your Anthropic account, not Cursor.</span> <a href="https://platform.claude.com/settings/keys" target="_blank" rel="noopener noreferrer">platform.claude.com/settings/keys</a></div>
+          </div>
+          <div class="mb-3">
+            <label class="form-label" data-i18n="dashboard.geminiKeyLabel">Gemini API key</label>
+            <input id="gemini-key" type="password" class="form-control form-control-sm" data-i18n-placeholder="dashboard.geminiKeyPlaceholder" />
+            <div class="form-text"><span data-i18n="dashboard.geminiKeyHint">Create a key at aistudio.google.com/apikey, paste it here, then Save and Test. This uses your Google AI Studio quota, not Cursor.</span> <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">aistudio.google.com/apikey</a></div>
+          </div>
+          <div class="mb-3">
+            <div class="form-label" data-i18n="dashboard.qwenTitle">Onboard Qwen</div>
+            <div class="form-text" data-i18n="dashboard.qwenHint">Free local model for equity decisions. No API key.</div>
+            <div id="qwen-status" class="small mb-2">Not downloaded</div>
+            <div class="d-flex flex-wrap gap-2">
+              <button class="btn btn-success btn-sm" type="button" onclick="downloadQwen()" data-i18n="dashboard.qwenDownload">Download Qwen</button>
+              <button class="btn btn-outline-secondary btn-sm" type="button" onclick="updateQwen()" data-i18n="dashboard.qwenUpdate">Update Qwen</button>
+              <button class="btn btn-outline-secondary btn-sm" type="button" onclick="testQwen()" data-i18n="dashboard.qwenTest">Test Qwen</button>
+            </div>
+          </div>
+          <div class="mb-3">
             <label class="form-label" data-i18n="dashboard.massiveKeyLabel">Massive API key</label>
             <input id="massive-key" type="password" class="form-control form-control-sm" data-i18n-placeholder="dashboard.massiveKeyPlaceholder" />
             <div class="form-text" data-i18n="dashboard.massiveKeyHint">1-hour bars for bot cycles. Free tier: 5 API calls/minute.</div>
           </div>
           <div class="d-flex flex-wrap gap-2 mb-0">
             <button class="btn btn-success btn-sm" onclick="saveKey()" data-i18n="dashboard.saveValidate">Save & validate</button>
+            <button class="btn btn-success btn-sm" onclick="saveClaudeKey()" data-i18n="dashboard.saveClaude">Save Claude key</button>
+            <button class="btn btn-outline-secondary btn-sm" onclick="testClaude()" data-i18n="dashboard.testClaude">Test Claude</button>
+            <button class="btn btn-success btn-sm" onclick="saveGeminiKey()" data-i18n="dashboard.saveGemini">Save Gemini key</button>
+            <button class="btn btn-outline-secondary btn-sm" onclick="testGemini()" data-i18n="dashboard.testGemini">Test Gemini</button>
             <button class="btn btn-success btn-sm" onclick="saveMassiveKey()" data-i18n="dashboard.saveMassive">Save Massive key</button>
             <button class="btn btn-primary btn-sm" onclick="connectRh()" data-i18n="dashboard.connectRobinhood">Connect Robinhood</button>
             <button class="btn btn-outline-secondary btn-sm" onclick="useCursorMcp()" data-i18n="dashboard.useCursorMcp">Use Cursor MCP</button>
@@ -128,6 +152,6 @@
   <script src="/static/i18n.js?v=20261005h"></script>
   <script src="/static/app.js?v=20261006a"></script>
   <script src="/static/footer.js?v=20261006b"></script>
-  <script src="/static/dashboard.js?v=20261006a"></script>
+  <script src="/static/dashboard.js?v=20261018f"></script>
 </body>
 </html>

@@ -197,7 +197,9 @@ async function refreshBots() {
   if (!grid) return;
 
   try {
-    const [{ bots }] = await Promise.all([api("/api/bots"), loadCursorModelLabels()]);
+    const [payload] = await Promise.all([api("/api/bots"), loadCursorModelLabels()]);
+    const bots = payload.bots || [];
+    if (payload.degraded && grid.querySelector(".rh-card")) return;
     grid.innerHTML = "";
 
     botCharts.forEach((chart) => chart.destroy());
@@ -227,7 +229,7 @@ async function refreshBots() {
         <div class="rh-card-head d-flex justify-content-between align-items-start gap-2">
           <div>
             <strong>${escapeHtml(b.name)}</strong>
-            <div class="small text-secondary">${escapeHtml(cursorModelLabel(b.cursor_model) || t("common.emDash"))}</div>
+            <div class="small text-secondary">${escapeHtml(providerModelLabel(b) || t("common.emDash"))}</div>
           </div>
           <div class="d-flex flex-wrap gap-1 justify-content-end">
             ${assetClassBadge(b.asset_class)}
@@ -303,7 +305,7 @@ async function checkSetup() {
   try {
     const s = await api("/api/settings");
     const c = s.connections || {};
-    const ok = c.cursor_api_key_set && (c.robinhood_has_token || c.robinhood_via_cursor);
+    const ok = c.provider_ready && (c.robinhood_has_token || c.robinhood_via_cursor);
     document.getElementById("setup-banner")?.classList.toggle("d-none", ok);
   } catch (_) {}
 }
@@ -312,7 +314,10 @@ async function loadConnections() {
   const s = await api("/api/settings");
   const c = s.connections || {};
   const chips = [];
-  chips.push(connBadge(c.cursor_api_key_set ? "text-bg-success" : "text-bg-danger", t("connections.badgeCursorKey")));
+  chips.push(connBadge(c.cursor_api_key_set ? "text-bg-success" : "text-bg-secondary", t("connections.badgeCursorKey")));
+  chips.push(connBadge(c.anthropic_api_key_set ? "text-bg-success" : "text-bg-secondary", "Claude"));
+  chips.push(connBadge(c.gemini_api_key_set ? "text-bg-success" : "text-bg-secondary", "Gemini"));
+  chips.push(connBadge(c.qwen_ready ? "text-bg-success" : "text-bg-secondary", "Qwen"));
   chips.push(connBadge(c.massive_api_key_set ? "text-bg-success" : "text-bg-secondary", t("connections.badgeMassive")));
   if (c.robinhood_has_token) chips.push(connBadge("text-bg-success", t("connections.badgeRobinhoodToken")));
   else if (c.robinhood_via_cursor) chips.push(connBadge("text-bg-warning text-dark", t("connections.badgeConnectBot")));
@@ -322,6 +327,94 @@ async function loadConnections() {
   connectionsLoaded = true;
   checkSetup();
   if (c.robinhood_has_token) loadCapabilityChips();
+  refreshQwenStatus();
+}
+
+async function saveProviderKey(inputId, path) {
+  const key = document.getElementById(inputId).value.trim();
+  if (!key) return toast("Enter a key");
+  try {
+    await api(path, { method: "PUT", body: JSON.stringify({ api_key: key }) });
+    document.getElementById(inputId).value = "";
+    toast("Saved");
+    loadConnections();
+  } catch (err) {
+    toast(String(err.message || err));
+    loadConnections();
+  }
+}
+
+async function saveClaudeKey() {
+  await saveProviderKey("claude-key", "/api/settings/anthropic");
+}
+
+async function testClaude() {
+  try {
+    await api("/api/settings/anthropic/test", { method: "POST", body: "{}" });
+    toast("Claude key works");
+  } catch (err) {
+    toast(String(err.message || err));
+  }
+}
+
+async function saveGeminiKey() {
+  await saveProviderKey("gemini-key", "/api/settings/gemini");
+}
+
+async function testGemini() {
+  try {
+    await api("/api/settings/gemini/test", { method: "POST", body: "{}" });
+    toast("Gemini key works");
+  } catch (err) {
+    toast(String(err.message || err));
+  }
+}
+
+function qwenStatusText(data) {
+  const rev = data.revision ? ` ${data.revision}` : "";
+  const file = data.filename ? `${data.filename}${rev}` : "";
+  if (data.state === "downloading") {
+    const total = Number(data.total) || 0;
+    const received = Number(data.received) || 0;
+    const pct = total ? ` ${Math.floor((received / total) * 100)}%` : "";
+    return `${t("dashboard.qwenDownloading")}${pct}`;
+  }
+  if (data.state === "error") return data.message || t("dashboard.qwenError");
+  if (data.ready || data.state === "ready") {
+    const newer = data.update_available ? " — update available" : "";
+    return `${t("dashboard.qwenReady")}${file ? `: ${file}` : ""}${newer}`;
+  }
+  return t("dashboard.qwenMissing");
+}
+
+async function refreshQwenStatus() {
+  const el = document.getElementById("qwen-status");
+  if (!el) return;
+  try {
+    const data = await api("/api/settings/qwen");
+    el.textContent = qwenStatusText(data);
+    if (data.state === "downloading") setTimeout(refreshQwenStatus, 2000);
+  } catch (_) {}
+}
+
+async function downloadQwen() {
+  await api("/api/settings/qwen/download", { method: "POST", body: "{}" });
+  refreshQwenStatus();
+}
+
+async function updateQwen() {
+  await api("/api/settings/qwen/update", { method: "POST", body: "{}" });
+  refreshQwenStatus();
+}
+
+async function testQwen() {
+  toast("Testing Qwen…");
+  try {
+    const data = await api("/api/settings/qwen/test", { method: "POST", body: "{}" });
+    toast(data.reply ? `Qwen replied: ${data.reply}` : "Qwen works");
+  } catch (err) {
+    toast(String(err.message || err));
+  }
 }
 
 const CAPABILITY_LABELS = {

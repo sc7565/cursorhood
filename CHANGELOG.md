@@ -8,6 +8,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 Public `main` stays MIT. The `v0.2.0` tag is the named MIT release of this free console. The paid Windows build is developed on a private branch and is not part of this tag.
 
+### Added
+
+- **Direct model providers** — a bot can run on Cursor, Claude, Gemini, or onboard Qwen. Existing bots stay on Cursor. New bots default to Qwen. Claude and Gemini use keys in the OS keyring and do not bill Cursor. Qwen 2.5 1.5B downloads on first use. It returns one JSON decision, and the runner places the order through the same risk check as the Cursor hook. On crypto, that decision uses the hourly SMA-20 and RSI-14 in Context. Connections is where a provider becomes available, including **Test Qwen**. A bot lists only providers that are ready. A missing key or model file logs `none`.
+- **Qwen on Statistics** — the System card shows Qwen cycles, tokens today, and the local model file, separate from Cursor usage.
+- **Footer stack** — Claude, Gemini, Qwen, and llama.cpp sit with the rest of the stack.
+
+### Fixed
+
+- **Crypto indicators** — Robinhood equity history and indicator tools do not return crypto pairs. Yahoo, then Massive, supply those bars. SMA-20 and RSI-14 are computed from the closes when the provider does not supply them.
+- **Qwen context** — the local model context fits a crypto watchlist, so the indicator block is not dropped before the decision.
+- **Qwen cycle log** — `portfolio_value` comes from the cycle portfolio instead of always being written as 0.
+- **Dashboard cards** — the main dashboard reads the stored paper series instead of replaying history and fetching quotes on every refresh.
+- **Cursor usage** — the account summary no longer calls Cursor usage routes that return 404. Per-agent usage remains.
+
 ## [0.2.0] - 2026-10-06
 
 ### Added

@@ -15,6 +15,10 @@ TECHNOLOGIES: list[dict[str, str]] = [
     {"id": "fastapi", "label": "FastAPI", "url": "https://fastapi.tiangolo.com/"},
     {"id": "uvicorn", "label": "Uvicorn", "url": "https://www.uvicorn.org/"},
     {"id": "cursor", "label": "Cursor SDK", "url": "https://cursor.com/docs"},
+    {"id": "claude", "label": "Claude", "url": "https://platform.claude.com/docs"},
+    {"id": "gemini", "label": "Gemini", "url": "https://ai.google.dev/gemini-api/docs"},
+    {"id": "qwen", "label": "Qwen", "url": "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF"},
+    {"id": "llama", "label": "llama.cpp", "url": "https://github.com/ggml-org/llama.cpp"},
     {"id": "mcp", "label": "MCP", "url": "https://modelcontextprotocol.io/"},
     {"id": "bootstrap", "label": "Bootstrap 5", "url": "https://getbootstrap.com/"},
     {"id": "chartjs", "label": "Chart.js", "url": "https://www.chartjs.org/"},
@@ -84,15 +88,6 @@ def _intish(value: Any) -> int | None:
         if value in (None, ""):
             return None
         return int(float(value))
-    except (TypeError, ValueError):
-        return None
-
-
-def _floatish(value: Any) -> float | None:
-    try:
-        if value in (None, ""):
-            return None
-        return float(value)
     except (TypeError, ValueError):
         return None
 
@@ -198,35 +193,6 @@ async def _fetch_cursor_account(api_key: str) -> dict[str, Any]:
                 out["cloud_agent_tokens"] = cloud_prompt + cloud_completion
                 out["cloud_agent_prompt_tokens"] = cloud_prompt
                 out["cloud_agent_completion_tokens"] = cloud_completion
-
-            # Best-effort user-key spend/usage routes. 401/404 → omit quota, never scrape cookies.
-            for path in ("/v1/me/usage", "/v1/usage", "/v1/spend"):
-                try:
-                    resp = await client.get(
-                        f"https://api.cursor.com{path}", headers=headers
-                    )
-                except Exception:
-                    continue
-                if resp.status_code != 200:
-                    continue
-                body = resp.json()
-                remaining = None
-                limit = None
-                if isinstance(body, dict):
-                    remaining = (
-                        _floatish(body.get("remaining"))
-                        or _floatish(body.get("percentRemaining"))
-                        or _floatish(body.get("remaining_percent"))
-                    )
-                    limit = _floatish(body.get("limit") or body.get("included"))
-                    used = _floatish(body.get("used") or body.get("spend"))
-                    if remaining is None and limit and used is not None and limit > 0:
-                        remaining = max(0.0, (1 - used / limit) * 100)
-                if remaining is not None:
-                    out["quota_available"] = True
-                    out["quota_percent_remaining"] = round(float(remaining), 1)
-                    out["quota_note"] = None
-                    break
 
             out["billing_available"] = bool(out.get("quota_available"))
             if not out["billing_available"]:

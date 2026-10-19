@@ -147,6 +147,20 @@ function renderSystem(agg) {
   const usage = agg.usage || {};
   const cursor = usage.cursor || {};
   const tokens = usage.tokens_today || 0;
+  const qwen = usage.qwen || {};
+  const qwenTokens = Number(qwen.tokens_today || 0);
+  const qwenModel = qwen.ready && qwen.filename
+    ? [qwen.filename, qwen.revision].filter(Boolean).join(" · ")
+    : t("stats.systemQwenMissing");
+  const qwenTokenSub = qwenTokens
+    ? t("stats.systemQwenTokensSub", {
+        prompt: Number(qwen.prompt_tokens_today || 0).toLocaleString(),
+        completion: Number(qwen.completion_tokens_today || 0).toLocaleString(),
+        total: Number(qwen.tokens_total || 0).toLocaleString(),
+      })
+    : t("stats.systemQwenTokensTotal", {
+        total: Number(qwen.tokens_total || 0).toLocaleString(),
+      });
   const quota = cursor.quota_available && cursor.quota_percent_remaining != null
     ? `${cursor.quota_percent_remaining}%`
     : t("stats.systemQuotaUnavailable");
@@ -178,6 +192,19 @@ function renderSystem(agg) {
           <div class="col-md-4">
             <div class="text-secondary">${escapeHtml(t("stats.systemTokens"))}</div>
             <div class="fw-semibold">${tokens ? Number(tokens).toLocaleString() : t("common.emDash")}</div>
+          </div>
+          <div class="col-md-4">
+            <div class="text-secondary">${escapeHtml(t("stats.systemQwenCycles"))}</div>
+            <div class="fw-semibold">${escapeHtml(t("stats.systemQwenCyclesSub", { today: qwen.runs_today ?? 0, total: qwen.runs_total ?? 0 }))}</div>
+          </div>
+          <div class="col-md-4">
+            <div class="text-secondary">${escapeHtml(t("stats.systemQwenTokens"))}</div>
+            <div class="fw-semibold">${qwenTokens ? qwenTokens.toLocaleString() : t("common.emDash")}</div>
+            <div class="small text-secondary">${escapeHtml(qwenTokenSub)}</div>
+          </div>
+          <div class="col-md-4">
+            <div class="text-secondary">${escapeHtml(t("stats.systemQwenModel"))}</div>
+            <div class="fw-semibold small">${escapeHtml(qwenModel)}</div>
           </div>
           <div class="col-md-4">
             <div class="text-secondary">${escapeHtml(t("stats.systemCursorAccount"))}</div>
@@ -219,7 +246,7 @@ function renderCards(bots) {
         <div class="rh-card-head d-flex justify-content-between align-items-start gap-2">
           <div>
             <strong>${escapeHtml(b.name)}</strong>
-            <div class="small text-secondary">${escapeHtml(cursorModelLabel(b.cursor_model) || t("common.emDash"))}</div>
+            <div class="small text-secondary">${escapeHtml(providerModelLabel(b) || t("common.emDash"))}</div>
           </div>
           <div class="d-flex flex-wrap gap-1 justify-content-end">
             ${assetClassBadge(b.asset_class)}

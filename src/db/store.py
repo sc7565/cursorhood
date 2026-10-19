@@ -10,6 +10,7 @@ from src.db.migrate import (
     DEFAULT_BOT_ID,
     migrate_bot_settings_table,
     migrate_run_numbers,
+    migrate_run_provider_column,
     migrate_run_usage_columns,
     run_migrations,
 )
@@ -38,12 +39,14 @@ class Store:
             migrate_run_numbers(conn)
             migrate_bot_settings_table(conn)
             migrate_run_usage_columns(conn)
+            migrate_run_provider_column(conn)
 
     @contextmanager
     def connect(self) -> Iterator[sqlite3.Connection]:
         conn = sqlite3.connect(self.db_path)
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA foreign_keys = ON")
+        conn.execute("PRAGMA journal_mode=WAL")
         try:
             yield conn
             conn.commit()
@@ -91,7 +94,7 @@ class Store:
 
         conn = SettingsService().to_connections_dict()["connections"]
         return bool(
-            conn.get("cursor_api_key_set")
+            conn.get("provider_ready")
             and (conn.get("robinhood_has_token") or conn.get("robinhood_via_cursor"))
         )
 
@@ -235,6 +238,13 @@ class Store:
             )
             run_id = int(cur.lastrowid)
             return run_id
+
+    def set_run_provider(self, run_id: int, model_provider: str) -> None:
+        with self.connect() as conn:
+            conn.execute(
+                "UPDATE agent_runs SET model_provider = ? WHERE id = ?",
+                (model_provider, run_id),
+            )
 
     def finish_run(
         self,
@@ -498,6 +508,42 @@ class Store:
                 ).fetchone()
                 prompt_tokens = int(tok["p"] or 0)
                 completion_tokens = int(tok["c"] or 0)
+            qwen = {
+                "runs_today": 0,
+                "runs_total": 0,
+                "prompt_tokens_today": 0,
+                "completion_tokens_today": 0,
+                "tokens_today": 0,
+                "tokens_total": 0,
+            }
+            if "model_provider" in cols:
+                qwen_today = conn.execute(
+                    """
+                    SELECT COUNT(*) AS n,
+                           COALESCE(SUM(prompt_tokens), 0) AS p,
+                           COALESCE(SUM(completion_tokens), 0) AS c
+                    FROM agent_runs
+                    WHERE model_provider = 'local' AND started_at LIKE ?
+                    """,
+                    (f"{prefix}%",),
+                ).fetchone()
+                qwen_all = conn.execute(
+                    """
+                    SELECT COUNT(*) AS n,
+                           COALESCE(SUM(prompt_tokens), 0) AS p,
+                           COALESCE(SUM(completion_tokens), 0) AS c
+                    FROM agent_runs
+                    WHERE model_provider = 'local'
+                    """
+                ).fetchone()
+                qwen = {
+                    "runs_today": int(qwen_today["n"] or 0),
+                    "runs_total": int(qwen_all["n"] or 0),
+                    "prompt_tokens_today": int(qwen_today["p"] or 0),
+                    "completion_tokens_today": int(qwen_today["c"] or 0),
+                    "tokens_today": int(qwen_today["p"] or 0) + int(qwen_today["c"] or 0),
+                    "tokens_total": int(qwen_all["p"] or 0) + int(qwen_all["c"] or 0),
+                }
         return {
             "total_bots": total_bots,
             "total_runs": total_runs,
@@ -510,6 +556,7 @@ class Store:
             "prompt_tokens": prompt_tokens,
             "completion_tokens": completion_tokens,
             "tokens_today": prompt_tokens + completion_tokens,
+            "qwen": qwen,
         }
 
     def delete_bot_runs(self, bot_id: str) -> int:
