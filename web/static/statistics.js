@@ -134,9 +134,9 @@ function renderAggregate(agg) {
     ),
     kpiCard(t("stats.aggregateTradesPlaced"), agg.total_trades ?? 0, t("stats.aggregateTradesSub"), "bi-graph-up-arrow"),
     kpiCard(
-      t("stats.aggregateCombinedPortfolio"),
+      t(agg.combined_is_account ? "stats.accountValue" : "stats.aggregateCombinedPortfolio"),
       `$${Number(agg.combined_portfolio || 0).toFixed(2)}`,
-      t("stats.aggregatePortfolioSub"),
+      t(agg.combined_is_account ? "stats.accountShared" : "stats.aggregatePortfolioSub"),
       "bi-wallet2"
     ),
   ].join("");
@@ -237,8 +237,9 @@ function renderCards(bots) {
     col.className = "col-md-6 col-xl-4";
     const sparkId = `spark-${b.id.replace(/[^a-zA-Z0-9_-]/g, "_")}`;
     const donutId = `donut-${b.id.replace(/[^a-zA-Z0-9_-]/g, "_")}`;
-    const pv =
-      s.latest_portfolio_value != null
+    const pv = s.budget
+      ? budgetText(s.budget)
+      : s.latest_portfolio_value != null
         ? `$${Number(s.latest_portfolio_value).toFixed(2)}`
         : t("common.emDash");
 
@@ -286,8 +287,9 @@ function renderTable(bots) {
     .map((b) => {
       const s = b.stats || {};
       const sched = b.scheduler || {};
-      const pv =
-        s.latest_portfolio_value != null
+      const pv = s.budget
+        ? budgetText(s.budget)
+        : s.latest_portfolio_value != null
           ? `$${Number(s.latest_portfolio_value).toFixed(2)}`
           : t("common.emDash");
       return `<tr>
@@ -341,33 +343,12 @@ function reviewText(row) {
   return `${label} ${row.review_text || ""}`.trim();
 }
 
-function renderBriefs(briefs) {
-  const order = ["avoid", "favorable", "neutral"];
-  document.getElementById("score-briefs").innerHTML = (briefs || [])
-    .map((b) => {
-      const rows = Object.entries(b.symbols || {})
-        .sort((x, y) => order.indexOf(x[1].stance) - order.indexOf(y[1].stance))
-        .map(([symbol, item]) => `<tr>
-          <td>${escapeHtml(symbol)}</td>
-          <td>${escapeHtml(t(`stats.stance_${item.stance}`))}</td>
-          <td class="small">${escapeHtml(item.note)}</td>
-        </tr>`)
-        .join("");
-      return `<details class="rh-card p-3 mb-2">
-        <summary><strong>${escapeHtml(b.name)}</strong> <span class="text-secondary small">${escapeHtml(b.model)}</span>
-          <div class="small mt-1">${escapeHtml(b.market)}</div></summary>
-        <div class="table-responsive mt-2"><table class="table table-dark table-sm mb-0"><tbody>${rows}</tbody></table></div>
-      </details>`;
-    })
-    .join("") || `<p class="text-secondary small mb-0">${escapeHtml(t("stats.briefEmpty"))}</p>`;
-}
-
 async function refreshScorecard() {
   const summary = document.getElementById("score-summary");
   const trades = document.getElementById("score-trades");
   try {
     const data = await api("/api/statistics/scorecard");
-    renderBriefs(data.briefs);
+    renderBriefs(document.getElementById("score-briefs"), data.briefs);
     summary.innerHTML = (data.summary || [])
       .map((b) => `<tr>
         <td>${escapeHtml(b.name)}</td>

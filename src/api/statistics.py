@@ -8,7 +8,7 @@ from fastapi import APIRouter
 from src.bots.manager import get_bot_manager
 from src.db.store import Store, utc_now
 from src.stats.cursor_usage import get_footer_info
-from src.stats.scorecard import scorecard
+from src.stats.scorecard import scorecard, todays_briefs
 from src.stats.service import all_stats
 
 router = APIRouter(prefix="/api/statistics", tags=["statistics"])
@@ -22,6 +22,11 @@ def _scheduler_bucket(sched: dict[str, Any]) -> str:
     if sched.get("paused"):
         return "paused"
     return "active"
+
+
+@router.get("/briefs")
+def get_briefs() -> dict[str, Any]:
+    return {"briefs": todays_briefs()}
 
 
 @router.get("/scorecard")

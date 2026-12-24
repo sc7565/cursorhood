@@ -629,6 +629,34 @@ function renderKpiRow(containerId, portfolio, summary, badgeKey) {
   ].join("");
 }
 
+/** A live bot's own share. The account total and cash belong to all bots together. */
+function renderBudgetKpis(budget, account, summary, assetClass) {
+  const unrealized = summary.total_unrealized_pl;
+  // Contracts are listed in the option positions panel, not counted here.
+  const listed = assetClass === "option" ? t("portfolio.kpiSeeContracts") : null;
+  document.getElementById("portfolio-kpis").innerHTML = [
+    kpiCard(
+      t("portfolio.kpiBudget"),
+      money(budget.allocated_usd),
+      t("portfolio.kpiBudgetSub", { total: money(account.total_value) }),
+      "bi-wallet2"
+    ),
+    kpiCard(
+      t("portfolio.kpiInUse"),
+      money(budget.used_usd),
+      listed || t("portfolio.kpiPositionsCount", { count: summary.position_count || 0 }),
+      "bi-bar-chart"
+    ),
+    kpiCard(t("portfolio.kpiAvailable"), money(budget.available_usd), t("portfolio.kpiAvailableSub"), "bi-cash-stack"),
+    kpiCard(
+      t("portfolio.kpiUnrealized", { badge: "" }),
+      unrealized != null ? money(unrealized, 2) : t("common.emDash"),
+      listed || (summary.position_count ? t("portfolio.kpiOpenPositions") : t("portfolio.kpiNoPositions")),
+      "bi-graph-up"
+    ),
+  ].join("");
+}
+
 function renderPortfolioOverview(overview) {
   if (!overview?.ok) {
     setPortfolioState("error", t("portfolio.errorUnavailable"));
@@ -669,7 +697,9 @@ function renderPortfolioOverview(overview) {
         : sourceLabel;
     }
 
-    renderKpiRow("portfolio-kpis", livePortfolio, liveSummary, simMode ? "portfolio.kpiBadgeLive" : "");
+    const budget = overview.budget;
+    if (budget) renderBudgetKpis(budget, livePortfolio, liveSummary, overview.asset_class);
+    else renderKpiRow("portfolio-kpis", livePortfolio, liveSummary, simMode ? "portfolio.kpiBadgeLive" : "");
 
     const simKpisBlock = document.getElementById("sim-kpis-block");
     if (simMode && simulation?.portfolio) {
@@ -703,7 +733,20 @@ function renderPortfolioOverview(overview) {
       simHoldingsSection.classList.add("d-none");
     }
 
-    renderAllocationBlock(livePortfolio, liveSummary, "");
+    if (budget) {
+      const share = (value) => Math.round((value / budget.allocated_usd) * 1000) / 10;
+      renderAllocationBlock(
+        { cash: budget.available_usd },
+        {
+          invested_value: budget.used_usd,
+          invested_pct: share(budget.used_usd),
+          cash_pct: share(budget.available_usd),
+        },
+        ""
+      );
+    } else {
+      renderAllocationBlock(livePortfolio, liveSummary, "");
+    }
 
     const simAllocBlock = document.getElementById("sim-alloc-block");
     if (simMode && simulation?.portfolio) {
@@ -789,6 +832,7 @@ function renderPortfolioOverview(overview) {
 }
 
 async function refreshPortfolio() {
+  loadBriefs("bot-brief", botId);
   const seq = ++portfolioRequestSeq;
   setPortfolioState("loading");
 

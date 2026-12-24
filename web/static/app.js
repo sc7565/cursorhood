@@ -801,3 +801,48 @@ function renderProfileGateBanner(gate, containerId) {
     });
   }
 }
+
+/** "$120.00 of $700.00 in use". The amount in use is unknown before a bot's first live cycle. */
+function budgetText(budget) {
+  const usd = (value) => `$${Number(value).toFixed(2)}`;
+  return budget.used_usd == null
+    ? t("portfolio.budgetOnly", { total: usd(budget.allocated_usd) })
+    : t("portfolio.budgetUsed", { used: usd(budget.used_usd), total: usd(budget.allocated_usd) });
+}
+
+/** Today's morning research, one expandable card per bot. */
+function renderBriefs(container, briefs) {
+  if (!container) return;
+  const order = ["avoid", "favorable", "neutral"];
+  container.innerHTML = (briefs || [])
+    .map((b) => {
+      const rows = Object.entries(b.symbols || {})
+        .sort((x, y) => order.indexOf(x[1].stance) - order.indexOf(y[1].stance))
+        .map(([symbol, item]) => `<tr>
+          <td>${escapeHtml(symbol)}</td>
+          <td>${escapeHtml(t(`stats.stance_${item.stance}`))}</td>
+          <td class="small">${escapeHtml(item.note)}</td>
+        </tr>`)
+        .join("");
+      const count = Object.keys(b.symbols || {}).length;
+      const when = b.created_at ? formatRunTime(b.created_at) : b.day || "";
+      return `<details class="rh-card p-3 mb-2">
+        <summary><strong>${escapeHtml(b.name)}</strong>
+          <span class="text-secondary small">${escapeHtml(t("stats.briefMeta", { when, count, model: b.model }))}</span>
+          <div class="small mt-1">${escapeHtml(b.market)}</div></summary>
+        <div class="table-responsive mt-2"><table class="table table-dark table-sm mb-0"><tbody>${rows}</tbody></table></div>
+      </details>`;
+    })
+    .join("") || `<p class="text-secondary small mb-0">${escapeHtml(t("stats.briefEmpty"))}</p>`;
+}
+
+async function loadBriefs(containerId, botId) {
+  const container = document.getElementById(containerId);
+  if (!container) return;
+  try {
+    const { briefs } = await api("/api/statistics/briefs");
+    renderBriefs(container, botId ? briefs.filter((b) => b.bot_id === botId) : briefs);
+  } catch (err) {
+    container.textContent = String(err.message || err);
+  }
+}

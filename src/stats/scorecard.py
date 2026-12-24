@@ -267,6 +267,16 @@ async def update_scorecard(bot_id: str) -> None:
 # --------------------------------------------------------------------- reading
 
 
+def todays_briefs() -> list[dict[str, Any]]:
+    from runner.advisor import read_brief
+
+    return [
+        {**brief, "bot_id": bot["id"], "name": bot["name"]}
+        for bot in Store().list_bots()
+        if (brief := read_brief(bot["id"]))
+    ]
+
+
 def scorecard(recent: int = 30) -> dict[str, Any]:
     store = Store()
     with store.connect() as conn:
@@ -304,11 +314,8 @@ def scorecard(recent: int = 30) -> dict[str, Any]:
             enough_data=item["scored"] >= MIN_SAMPLE,
         )
         summary.append(item)
-    from runner.advisor import read_brief
-
-    briefs = [{**b, "name": names[i]} for i in names if (b := read_brief(i))]
     return {
-        "briefs": briefs,
+        "briefs": todays_briefs(),
         "benchmark": BENCHMARK,
         "sessions": SESSIONS,
         "min_sample": MIN_SAMPLE,

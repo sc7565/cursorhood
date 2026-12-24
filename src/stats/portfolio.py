@@ -314,7 +314,12 @@ async def build_portfolio_overview(bot_id: str, stats: dict[str, Any] | None = N
     )
 
     portfolio = _portfolio_fields(portfolio_payload)
-    position_rows = _position_rows(positions_payload)
+    from src.settings.service import SettingsService
+    from src.trading.allocation import budget_from_snapshot
+
+    limits = SettingsService(bot_id).read_limits()
+    # The account's shares belong to the stock bot. Contracts have their own panel.
+    position_rows = _position_rows(positions_payload) if limits.asset_class == "equity" else []
     quotes = _quote_prices(quotes_payload)
     holdings = _build_holdings(position_rows, quotes)
 
@@ -348,6 +353,10 @@ async def build_portfolio_overview(bot_id: str, stats: dict[str, Any] | None = N
         "source": source,
         "as_of": as_of,
         "simulation_mode": simulation_mode,
+        "asset_class": limits.asset_class,
+        "budget": None
+        if simulation_mode or source == "unavailable"
+        else budget_from_snapshot({"portfolio": portfolio_payload, "positions": positions_payload}, limits),
         "live": {
             "portfolio": portfolio,
             "holdings": holdings,

@@ -22,6 +22,34 @@ def _parse_summary(run: dict[str, Any]) -> dict[str, Any] | None:
         return None
 
 
+def _is_paper(payload: dict[str, Any]) -> bool:
+    return (payload.get("simulation_context") or {}).get("mode") == "simulation"
+
+
+def bot_budget(bot_id: str) -> dict[str, float | None] | None:
+    """What a live bot may use and is using. The account itself is shared by all bots."""
+    from src.settings.service import SettingsService
+    from src.trading.allocation import budget_from_snapshot
+
+    settings = SettingsService(bot_id)
+    limits = settings.read_limits()
+    if settings.read_bot_app().simulation_mode or limits.allocated_capital_usd is None:
+        return None
+    with Store().connect() as conn:
+        row = conn.execute(
+            """
+            SELECT e.payload_json FROM agent_events e JOIN agent_runs r ON r.id = e.run_id
+            WHERE r.bot_id = ? AND e.type = 'portfolio_snapshot' ORDER BY e.id DESC LIMIT 1
+            """,
+            (bot_id,),
+        ).fetchone()
+    payload = json.loads(row["payload_json"]) if row else {}
+    if not payload.get("ok") or _is_paper(payload):
+        # No live cycle yet, so the amount in use is not known.
+        return {"allocated_usd": limits.allocated_capital_usd, "used_usd": None, "available_usd": None}
+    return budget_from_snapshot(payload, limits)
+
+
 def _metrics_from_snapshot(payload: dict[str, Any]) -> dict[str, Any]:
     from src.stats.portfolio import (
         _build_holdings,
@@ -43,6 +71,7 @@ def _metrics_from_snapshot(payload: dict[str, Any]) -> dict[str, Any]:
     if total is None and (invested or cash):
         total = round((invested or 0) + (cash or 0), 4)
     return {
+        "paper": _is_paper(payload),
         "value": total,
         "holdings_value": round(invested, 2) if invested else None,
         "unrealized_pl": round(unrealized, 2) if holdings else None,
@@ -74,6 +103,9 @@ def bot_stats(bot_id: str, *, run_limit: int = 500, light: bool = False) -> dict
     latest_portfolio: float | None = None
     trades = 0
     last_trade_at: str | None = None
+    from src.settings.service import SettingsService
+
+    paper_now = SettingsService(bot_id).read_bot_app().simulation_mode
 
     for run in reversed(runs):
         summary = _parse_summary(run)
@@ -89,7 +121,8 @@ def bot_stats(bot_id: str, *, run_limit: int = 500, light: bool = False) -> dict
         run_trade_ts: str | None = None
         if summary:
             pv = summary.get("portfolio_value")
-            if pv is not None:
+            # A live run's own figure is the shared account, and older runs may be paper.
+            if pv is not None and paper_now:
                 try:
                     run_pv = float(pv)
                 except (TypeError, ValueError):
@@ -113,7 +146,8 @@ def bot_stats(bot_id: str, *, run_limit: int = 500, light: bool = False) -> dict
                 elif ev.get("type") == "portfolio_snapshot":
                     payload = ev.get("payload") or {}
                     metrics = _metrics_from_snapshot(payload)
-                    if metrics.get("value") is not None:
+                    # Paper and live money are never part of the same history.
+                    if metrics.get("value") is not None and metrics["paper"] == paper_now:
                         run_pv = float(metrics["value"])
                         run_metrics = metrics
                         run_ts = ev.get("ts") or run_ts
@@ -158,6 +192,7 @@ def bot_stats(bot_id: str, *, run_limit: int = 500, light: bool = False) -> dict
         "trades_placed": trades,
         "last_trade_at": last_trade_at,
         "latest_portfolio_value": latest_portfolio,
+        "budget": bot_budget(bot_id),
         "portfolio_series": portfolio_series[-30:],
         "actions": dict(actions),
         "last_run_at": last_run.get("started_at") if last_run else None,
@@ -169,6 +204,15 @@ def all_stats() -> dict[str, Any]:
     store = Store()
     bots = store.list_bots()
     per_bot = {b["id"]: bot_stats(b["id"]) for b in bots}
+    from src.settings.service import SettingsService
+
+    live = [
+        s["portfolio_series"][-1]
+        for bot_id, s in per_bot.items()
+        if s["portfolio_series"] and not SettingsService(bot_id).read_bot_app().simulation_mode
+    ]
+    # Live bots share one account, so it is counted once. Paper money is only shown on its own.
+    account_value = max(live, key=lambda point: str(point["ts"]))["value"] if live else None
     portfolio_values = [s["latest_portfolio_value"] for s in per_bot.values() if s["latest_portfolio_value"]]
     aggregate = {
         "total_bots": len(bots),
@@ -177,7 +221,8 @@ def all_stats() -> dict[str, Any]:
         "finished_runs": sum(s["finished_runs"] for s in per_bot.values()),
         "error_runs": sum(s["error_runs"] for s in per_bot.values()),
         "total_trades": sum(s["trades_placed"] for s in per_bot.values()),
-        "combined_portfolio": sum(portfolio_values) if portfolio_values else 0,
+        "combined_portfolio": account_value if account_value is not None else sum(portfolio_values),
+        "combined_is_account": account_value is not None,
         "last_run_status": dict(
             Counter(
                 s["last_run_status"]

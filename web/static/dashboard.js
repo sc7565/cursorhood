@@ -217,9 +217,12 @@ async function refreshBots() {
     col.className = "col-md-6 col-xl-4";
     const isDefault = b.id === DEFAULT_BOT_ID;
     const sparkId = `bot-spark-${b.id.replace(/[^a-zA-Z0-9_-]/g, "_")}`;
-    const portfolioLabel = b.simulation_mode ? t("dashboard.cardPortfolioSim") : t("dashboard.cardPortfolioLive");
-    const managed =
-      stats.managed_portfolio_value != null
+    const portfolioLabel = b.simulation_mode
+      ? t("dashboard.cardPortfolioSim")
+      : t(stats.budget ? "limits.budget" : "dashboard.cardPortfolioLive");
+    const managed = stats.budget
+      ? budgetText(stats.budget)
+      : stats.managed_portfolio_value != null
         ? formatMoney(stats.managed_portfolio_value)
         : t("common.emDash");
     const changeHtml = portfolioChangeLabel(stats.portfolio_series || []);

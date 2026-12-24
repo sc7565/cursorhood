@@ -637,3 +637,5 @@ document.addEventListener("i18n:ready", () => {
   const preset = new URLSearchParams(location.search).get("symbol");
   if (preset) loadReport(preset.toUpperCase());
 });
+
+whenI18nReady(() => loadBriefs("research-briefs"));

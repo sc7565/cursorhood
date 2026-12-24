@@ -255,7 +255,7 @@ def read_brief(bot_id: str, day: str | None = None) -> dict[str, Any] | None:
         row = conn.execute(
             "SELECT * FROM daily_briefs WHERE bot_id = ? AND day = ?", (bot_id, day)
         ).fetchone()
-    return {**json.loads(row["content_json"]), "day": row["day"], "model": row["model"]} if row else None
+    return {**json.loads(row["content_json"]), "day": row["day"], "model": row["model"], "created_at": row["created_at"]} if row else None
 
 
 def clean_brief(answer: dict[str, Any], symbols: list[str]) -> dict[str, Any]:
