@@ -1309,6 +1309,7 @@ async function loadBotConfig() {
   setValue("allocated-capital", l.allocated_capital_usd);
   setValue("early-start", l.early_start_et);
   setChecked("off-hours-exits", !!l.off_hours_exits);
+  setValue("no-buys-before", l.no_buys_before_et);
   setChecked("no-buys-before-break", !!l.no_buys_before_break);
   setChecked("fast-exits", !!l.fast_exits);
   setValue("stop-loss", l.stop_loss_pct ?? 5);
@@ -1538,6 +1539,7 @@ async function saveBotConfig() {
       allocated_capital_usd: parseOptionalMoney(document.getElementById("allocated-capital")?.value),
       early_start_et: document.getElementById("early-start")?.value || null,
       off_hours_exits: document.getElementById("off-hours-exits")?.checked ?? false,
+      no_buys_before_et: document.getElementById("no-buys-before")?.value || null,
       no_buys_before_break: document.getElementById("no-buys-before-break")?.checked ?? false,
       fast_exits: document.getElementById("fast-exits")?.checked ?? false,
       stop_loss_pct: +(document.getElementById("stop-loss")?.value || 5),

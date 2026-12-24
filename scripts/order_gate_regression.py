@@ -227,6 +227,22 @@ async def main() -> int:
     same("price in regular hours", _current_price(quote), "10")
     mh.is_market_hours = real_open
 
+    early = {"2026-12-28 06:00": True, "2026-12-28 10:59": True, "2026-12-28 11:00": False, "2026-12-27 09:00": False}
+    same("buying waits for the first hourly bar", {t: mh.before_buying_opens("11:00", et(t)) for t in early}, early)
+    same("no wait unless set", mh.before_buying_opens(None, et("2026-12-28 09:31")), False)
+    rules.is_market_hours = lambda limits=None: True
+    real_wait, mh.before_buying_opens = mh.before_buying_opens, lambda start, *a, **k: bool(start)
+    for bot in ("gate-stock", "gate-option"):
+        own = SettingsService(bot)
+        own.write_limits(own.read_limits().model_copy(update={"no_buys_before_et": "11:00"}))
+    check("no stock buys before the start time", await stock(empty, dollar_amount="50"), "before 11:00")
+    check("no option buys before the start time", await option(empty, price="0.52"), "before 11:00")
+    check("early stocks can still be sold", await stock(busy, symbol="AMD", side="sell", quantity="3"), None)
+    check("early options can still be sold", await option(empty, side="sell", effect="close", price="0.20"), None)
+    mh.before_buying_opens = lambda *a, **k: False
+    check("buying starts on time", await stock(empty, dollar_amount="50"), None)
+    mh.before_buying_opens, rules.is_market_hours = real_wait, real_hours
+
     breaks = {
         "2026-12-24 11:59": False, "2026-12-24 12:00": True, "2026-12-28 15:30": False, "2026-12-31 15:30": True,
         "2027-01-08 14:59": False, "2027-01-08 15:00": True, "2026-12-25 12:30": False, "2026-12-24 06:00": False,

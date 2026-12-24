@@ -130,6 +130,9 @@ class LimitsConfig(BaseModel):
     off_hours_exits: bool = False
     """Let a stock bot sell whole shares outside regular hours. Paper trading only."""
 
+    no_buys_before_et: str | None = Field(default=None, pattern=r"^(09:[3-5]\d|1[0-5]:[0-5]\d)$")
+    """No new positions before this New York time, e.g. "11:00". Selling still works."""
+
     no_buys_before_break: bool = False
     """No new positions in the last hour before a weekend or holiday. Selling still works."""
 
@@ -140,7 +143,7 @@ class LimitsConfig(BaseModel):
 
     take_profit_pct: float = Field(default=5.0, gt=0, le=1000)
 
-    @field_validator("early_start_et", mode="before")
+    @field_validator("early_start_et", "no_buys_before_et", mode="before")
     @classmethod
     def empty_start_to_none(cls, v: object) -> object | None:
         return None if v == "" else v

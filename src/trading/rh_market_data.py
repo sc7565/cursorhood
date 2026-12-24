@@ -161,8 +161,10 @@ async def fetch_technical_indicators(
             "interval": interval,
             "start_time": start_time,
         }
-        if period and kind in ("sma", "ema", "rsi"):
-            args["period"] = period
+        # Robinhood's default SMA is 9 periods; the strategies use SMA-20.
+        wanted_period = period or (20 if kind == "sma" else None)
+        if wanted_period and kind in ("sma", "ema", "rsi"):
+            args["period"] = wanted_period
         return await _call("get_equity_technical_indicators", args)
 
     payloads = await asyncio.gather(*(one(k) for k in wanted), return_exceptions=True)
@@ -225,7 +227,7 @@ def _latest_series_point(entry: dict[str, Any]) -> dict[str, Any]:
         mapped = _SERIES_FIELD_NAMES.get(field, field)
         if mapped:
             name = mapped
-        elif kind in ("sma", "ema") and period:
+        elif kind in ("sma", "ema", "rsi") and period:
             name = f"{kind}_{int(period)}"
         else:
             name = kind or field
@@ -237,7 +239,12 @@ def compact_indicators(raw: Any) -> dict[str, Any]:
     """Flatten an indicators payload into a small numeric dict for the prompt."""
     source = unwrap(raw)
 
-    # Current Robinhood shape: {"indicators": [{"type", "params", "series": [...]}]}
+    # Current Robinhood shape:
+    # {"results": [{"symbol", "indicators": [{"type", "params", "series": [...]}]}]}
+    if isinstance(source, dict):
+        results = source.get("results")
+        if isinstance(results, list) and results and isinstance(results[0], dict):
+            source = results[0]
     if isinstance(source, dict) and isinstance(source.get("indicators"), list):
         out: dict[str, Any] = {}
         for entry in source["indicators"]:

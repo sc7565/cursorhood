@@ -515,6 +515,11 @@
                   <input id="min-gap" type="number" class="form-control form-control-sm" />
                 </div>
                 <div class="col-12" id="fast-exits-block">
+                  <div class="mb-3">
+                    <label class="form-label" for="no-buys-before" data-i18n="limits.noBuysBefore">No new buys before (New York time)</label>
+                    <input id="no-buys-before" type="time" min="09:30" max="15:59" class="form-control form-control-sm" />
+                    <div class="form-text" data-i18n="limits.noBuysBeforeHint">The first hourly signal of the day is ready at 11:00 AM. Leave blank for no wait. Selling still works.</div>
+                  </div>
                   <div class="form-check mb-3">
                     <input id="no-buys-before-break" type="checkbox" class="form-check-input" />
                     <label class="form-check-label" for="no-buys-before-break" data-i18n="limits.noBuysBeforeBreak">No new buys before a weekend or holiday</label>
@@ -642,6 +647,6 @@
   <script src="/static/i18n.js?v=20261005h"></script>
   <script src="/static/app.js?v=20261224a"></script>
   <script src="/static/footer.js?v=20261006b"></script>
-  <script src="/static/bot-dashboard.js?v=20261224b"></script>
+  <script src="/static/bot-dashboard.js?v=20261224c"></script>
 </body>
 </html>

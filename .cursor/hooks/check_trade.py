@@ -413,6 +413,12 @@ def _evaluate_trade(tool_name: str, args: dict | None, rules_only: bool) -> Trad
             simulate_order(tool_name, payload, asset_class, limits)
         if is_cancel_order_tool(tool_name) and "exercise" not in tool_name.lower():
             allow()
+        start = limits.get("no_buys_before_et")
+        if start and asset_class != "crypto" and is_entry(payload, asset_class):
+            from src.trading.market_hours import before_buying_opens
+
+            if before_buying_opens(start):
+                deny(f"No new buys before {start} New York time. Selling is still allowed.")
         if limits.get("no_buys_before_break") and asset_class != "crypto" and is_entry(payload, asset_class):
             from src.trading.market_hours import before_long_break
 

@@ -46,6 +46,12 @@ def _essential_limits(limits: Any, resolved_symbols: list[str] | None = None) ->
         "session_now": _session_note(),
         "min_seconds_between_orders": limits.min_seconds_between_orders,
     }
+    start = getattr(limits, "no_buys_before_et", None)
+    if start and asset_class != "crypto":
+        from src.trading.market_hours import before_buying_opens
+
+        if before_buying_opens(start):
+            out["no_new_buys_now"] = f"No new buys before {start} New York time. Exits only: do not look for entries."
     if getattr(limits, "no_buys_before_break", False) and asset_class != "crypto":
         from src.trading.market_hours import before_long_break
 

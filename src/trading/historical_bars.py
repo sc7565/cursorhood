@@ -290,7 +290,8 @@ async def _with_native_indicators(symbol: str, entry: dict[str, Any]) -> dict[st
     indicators = await fetch_technical_indicators(symbol)
     if not indicators:
         return entry
-    entry["indicators"] = indicators
+    # Merge, so a failed call keeps the locally computed value.
+    entry["indicators"] = {**(entry.get("indicators") or {}), **indicators}
     if indicators.get("sma_20") is not None:
         entry["sma_20"] = indicators["sma_20"]
     return entry
