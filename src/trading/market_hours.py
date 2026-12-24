@@ -93,6 +93,15 @@ def session_close(day: date) -> datetime:
     return datetime.combine(day, market_close_on(day), tzinfo=get_et_tz())
 
 
+def before_long_break(dt: datetime | None = None, *, within: timedelta = timedelta(hours=1)) -> bool:
+    """The last hour before the market is shut for a full day or more: weekends and holidays."""
+    dt = to_et(dt or datetime.now(get_et_tz()))
+    day = dt.date()
+    if not is_trading_day(day) or is_trading_day(day + timedelta(days=1)):
+        return False
+    return dt >= session_close(day) - within
+
+
 def opening_time(early_start: str | None, asset_class: str = "equity") -> time:
     """When a bot's day starts. Only stocks can trade before the regular open."""
     if early_start and asset_class == "equity":

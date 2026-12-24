@@ -227,6 +227,30 @@ async def main() -> int:
     same("price in regular hours", _current_price(quote), "10")
     mh.is_market_hours = real_open
 
+    breaks = {
+        "2026-12-24 11:59": False, "2026-12-24 12:00": True, "2026-12-28 15:30": False, "2026-12-31 15:30": True,
+        "2027-01-08 14:59": False, "2027-01-08 15:00": True, "2026-12-25 12:30": False, "2026-12-24 06:00": False,
+    }
+    same("last hour before a break", {t: mh.before_long_break(et(t)) for t in breaks}, breaks)
+    rules.is_market_hours = lambda limits=None: True
+    real_break, mh.before_long_break = mh.before_long_break, lambda *a, **k: True
+    check("rule is off by default", await stock(empty, dollar_amount="50"), None)
+    for bot in ("gate-stock", "gate-option"):
+        own = SettingsService(bot)
+        own.write_limits(own.read_limits().model_copy(update={"no_buys_before_break": True}))
+    check("no stock buys before a break", await stock(empty, dollar_amount="50"), "before a weekend or holiday")
+    check("no option buys before a break", await option(empty, price="0.52"), "before a weekend or holiday")
+    check("stocks can still be sold", await stock(busy, symbol="AMD", side="sell", quantity="3"), None)
+    check("options can still be sold", await option(empty, side="sell", effect="close", price="0.20"), None)
+    paper = await allocation.check_paper_order(
+        "place_equity_order", {"symbol": "NVDA", "side": "buy", "type": "market", "dollar_amount": "50"},
+        client=empty, bot_id="gate-stock", run_id=None,
+    )
+    check("paper follows the same rule", paper[0], "before a weekend or holiday")
+    mh.before_long_break = lambda *a, **k: False
+    check("buying resumes afterwards", await stock(empty, dollar_amount="50"), None)
+    mh.before_long_break, rules.is_market_hours = real_break, real_hours
+
     class Contracts:
         async def call_tool(self, name, args=None):
             data = (

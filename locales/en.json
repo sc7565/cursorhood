@@ -547,6 +547,8 @@
     "earlyStartHint": "Leave blank for the 9:30 AM open. Before then, only limit orders for whole shares are possible.",
     "offHoursExits": "Sell outside regular hours",
     "offHoursHint": "Simulation only. Sells whole shares overnight and in extended hours, Sunday evening to Friday evening. Fractions wait for the open.",
+    "noBuysBeforeBreak": "No new buys before a weekend or holiday",
+    "noBuysBeforeBreakHint": "Stops buying in the last hour before the market closes for a full day or more. Selling still works.",
     "fastExits": "Fast stop loss and take profit",
     "fastExitsHint": "Checks prices every 15 seconds during trading hours and sells on its own, with real orders in live mode. Covers every position of this type in the account, including ones you opened yourself.",
     "stopLoss": "Sell at a loss of (%)",

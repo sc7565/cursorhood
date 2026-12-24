@@ -130,6 +130,9 @@ class LimitsConfig(BaseModel):
     off_hours_exits: bool = False
     """Let a stock bot sell whole shares outside regular hours. Paper trading only."""
 
+    no_buys_before_break: bool = False
+    """No new positions in the last hour before a weekend or holiday. Selling still works."""
+
     fast_exits: bool = False
     """Check stop loss and take profit every few seconds, in live and paper trading."""
 

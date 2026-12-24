@@ -46,6 +46,11 @@ def _essential_limits(limits: Any, resolved_symbols: list[str] | None = None) ->
         "session_now": _session_note(),
         "min_seconds_between_orders": limits.min_seconds_between_orders,
     }
+    if getattr(limits, "no_buys_before_break", False) and asset_class != "crypto":
+        from src.trading.market_hours import before_long_break
+
+        if before_long_break():
+            out["no_new_buys_now"] = "The market is about to close for a weekend or holiday. Exits only: do not look for entries."
     if asset_class == "option":
         out["options"] = {
             "max_contracts": limits.max_option_contracts,

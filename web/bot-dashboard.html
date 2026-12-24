@@ -515,6 +515,11 @@
                   <input id="min-gap" type="number" class="form-control form-control-sm" />
                 </div>
                 <div class="col-12" id="fast-exits-block">
+                  <div class="form-check mb-3">
+                    <input id="no-buys-before-break" type="checkbox" class="form-check-input" />
+                    <label class="form-check-label" for="no-buys-before-break" data-i18n="limits.noBuysBeforeBreak">No new buys before a weekend or holiday</label>
+                    <div class="form-text" data-i18n="limits.noBuysBeforeBreakHint">Stops buying in the last hour before the market closes for a full day or more. Selling still works.</div>
+                  </div>
                   <div class="form-check mb-2">
                     <input id="fast-exits" type="checkbox" class="form-check-input" />
                     <label class="form-check-label" for="fast-exits" data-i18n="limits.fastExits">Fast stop loss and take profit</label>
@@ -637,6 +642,6 @@
   <script src="/static/i18n.js?v=20261005h"></script>
   <script src="/static/app.js?v=20261224a"></script>
   <script src="/static/footer.js?v=20261006b"></script>
-  <script src="/static/bot-dashboard.js?v=20261224a"></script>
+  <script src="/static/bot-dashboard.js?v=20261224b"></script>
 </body>
 </html>
