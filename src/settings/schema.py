@@ -65,6 +65,11 @@ class LimitsConfig(BaseModel):
     def infer_asset_class(cls, data: object) -> object:
         if not isinstance(data, dict):
             return data
+        for name in ("stop_loss_pct", "take_profit_pct"):
+            # Saved by an earlier version, when these applied to off-hours exits only.
+            old = data.pop(f"off_hours_{name}", None)
+            if old is not None:
+                data.setdefault(name, old)
         raw = str(data.get("asset_class") or "").strip().lower()
         if raw in ("equity", "option", "crypto"):
             data["asset_class"] = raw
@@ -125,9 +130,12 @@ class LimitsConfig(BaseModel):
     off_hours_exits: bool = False
     """Let a stock bot sell whole shares outside regular hours. Paper trading only."""
 
-    off_hours_stop_loss_pct: float = Field(default=5.0, gt=0, le=100)
+    fast_exits: bool = False
+    """Check stop loss and take profit every few seconds, in live and paper trading."""
 
-    off_hours_take_profit_pct: float = Field(default=5.0, gt=0, le=1000)
+    stop_loss_pct: float = Field(default=5.0, gt=0, le=100)
+
+    take_profit_pct: float = Field(default=5.0, gt=0, le=1000)
 
     @field_validator("early_start_et", mode="before")
     @classmethod

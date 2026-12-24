@@ -56,6 +56,9 @@ function toggleSimConfigFields() {
 
 function toggleAssetClassFields() {
   document
+    .getElementById("fast-exits-block")
+    ?.classList.toggle("d-none", document.getElementById("asset-class")?.value === "crypto");
+  document
     .getElementById("off-hours-block")
     ?.classList.toggle("d-none", (document.getElementById("asset-class")?.value || "equity") !== "equity");
   const cls = document.getElementById("asset-class")?.value || "equity";
@@ -1262,8 +1265,9 @@ async function loadBotConfig() {
   setValue("allocated-capital", l.allocated_capital_usd);
   setValue("early-start", l.early_start_et);
   setChecked("off-hours-exits", !!l.off_hours_exits);
-  setValue("off-hours-stop", l.off_hours_stop_loss_pct ?? 5);
-  setValue("off-hours-take", l.off_hours_take_profit_pct ?? 5);
+  setChecked("fast-exits", !!l.fast_exits);
+  setValue("stop-loss", l.stop_loss_pct ?? 5);
+  setValue("take-profit", l.take_profit_pct ?? 5);
   document.getElementById("max-order").value = l.max_order_notional_usd;
   document.getElementById("max-loss").value = l.max_daily_loss_usd;
   document.getElementById("max-positions").value = l.max_open_positions;
@@ -1489,8 +1493,9 @@ async function saveBotConfig() {
       allocated_capital_usd: parseOptionalMoney(document.getElementById("allocated-capital")?.value),
       early_start_et: document.getElementById("early-start")?.value || null,
       off_hours_exits: document.getElementById("off-hours-exits")?.checked ?? false,
-      off_hours_stop_loss_pct: +(document.getElementById("off-hours-stop")?.value || 5),
-      off_hours_take_profit_pct: +(document.getElementById("off-hours-take")?.value || 5),
+      fast_exits: document.getElementById("fast-exits")?.checked ?? false,
+      stop_loss_pct: +(document.getElementById("stop-loss")?.value || 5),
+      take_profit_pct: +(document.getElementById("take-profit")?.value || 5),
       max_order_notional_usd: +document.getElementById("max-order").value,
       max_daily_loss_usd: +document.getElementById("max-loss").value,
       allowed_symbols: syms,

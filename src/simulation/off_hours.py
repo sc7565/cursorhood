@@ -160,8 +160,8 @@ async def check_exits(bot_id: str, client: Any, now: datetime | None = None) -> 
             float(position.get("avg_cost") or 0),
             quotes.get(symbol) or {},
             now,
-            stop_pct=limits.off_hours_stop_loss_pct,
-            take_pct=limits.off_hours_take_profit_pct,
+            stop_pct=limits.stop_loss_pct,
+            take_pct=limits.take_profit_pct,
         )
         if signal is None or not await _trades_overnight(client, symbol, to_et(now).date()):
             _armed.discard(key)

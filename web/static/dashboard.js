@@ -323,6 +323,14 @@ async function loadConnections() {
   else if (c.robinhood_via_cursor) chips.push(connBadge("text-bg-warning text-dark", t("connections.badgeConnectBot")));
   else chips.push(connBadge("text-bg-danger", t("connections.badgeRobinhood")));
   if (c.robinhood_via_cursor && c.robinhood_has_token) chips.push(connBadge("text-bg-info", t("connections.badgeCursorMcp")));
+  if (c.robinhood_has_token && c.robinhood_expires_at) {
+    const when = formatRunTime(c.robinhood_expires_at);
+    chips.push(
+      c.robinhood_renewal_error
+        ? connBadge("text-bg-danger", t("connections.loginRenewalFailed", { when, reason: c.robinhood_renewal_error }))
+        : connBadge("text-bg-secondary", t("connections.loginUntil", { when }))
+    );
+  }
   document.getElementById("conn-chips").innerHTML = chips.join(" ");
   connectionsLoaded = true;
   checkSetup();

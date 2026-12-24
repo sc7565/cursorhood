@@ -304,6 +304,8 @@ class SettingsService:
         has_token = TokenStore().is_connected()
         from src.model_catalog import provider_ready
 
+        from src.setup.renewal import status as login_status
+
         ready = provider_ready()
         return {
             "connections": {
@@ -320,6 +322,7 @@ class SettingsService:
                 "robinhood_via_cursor": via_cursor,
                 "robinhood_has_token": has_token,
                 "robinhood_connected": has_token,
+                **login_status(),
             },
         }
 

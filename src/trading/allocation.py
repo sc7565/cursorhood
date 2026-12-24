@@ -339,6 +339,10 @@ async def _refusal(
         if not placing or not is_opening_order(args, asset_class):
             return None
 
+        from src.trading.fast_exits import sold_today
+
+        if checked.get("symbol") and sold_today(bot_id, str(checked["symbol"])):
+            return f"{checked['symbol']} was sold on a stop loss or take profit today. Buy it again tomorrow at the earliest."
         lost = -await realized_today(client, asset_class)
         if lost >= limits.max_daily_loss_usd:
             return f"Daily loss limit reached: ${lost:,.2f} lost today, limit ${limits.max_daily_loss_usd:,.2f}. Selling is still allowed."
@@ -400,6 +404,11 @@ async def check_paper_order(
             decision = _rules().evaluate_trade(name, checked, bot_id=bot_id, run_id=run_id, rules_only=True)
             if decision.permission != "allow":
                 refusal = decision.message or "Order refused by the risk check."
+            elif not is_cancel_order_tool(name) and is_opening_order(args, asset_class_for_tool(name)):
+                from src.trading.fast_exits import sold_today
+
+                if checked.get("symbol") and sold_today(bot_id, str(checked["symbol"])):
+                    refusal = f"{checked['symbol']} was sold on a stop loss or take profit today."
     except Exception as exc:
         logger.warning("Paper order check failed for bot %s: %s", bot_id, exc)
         refusal = f"Paper order not placed: the pre-trade check could not finish ({exc})."

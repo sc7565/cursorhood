@@ -512,6 +512,23 @@
                   <label class="form-label" data-i18n="limits.minTimeBetweenOrders">Min Time Between Orders</label>
                   <input id="min-gap" type="number" class="form-control form-control-sm" />
                 </div>
+                <div class="col-12" id="fast-exits-block">
+                  <div class="form-check mb-2">
+                    <input id="fast-exits" type="checkbox" class="form-check-input" />
+                    <label class="form-check-label" for="fast-exits" data-i18n="limits.fastExits">Fast stop loss and take profit</label>
+                    <div class="form-text" data-i18n="limits.fastExitsHint">Checks prices every 15 seconds during trading hours and sells on its own, with real orders in live mode. Covers every position of this type in the account, including ones you opened yourself.</div>
+                  </div>
+                  <div class="row g-3">
+                    <div class="col-md-6">
+                      <label class="form-label" for="stop-loss" data-i18n="limits.stopLoss">Sell at a loss of (%)</label>
+                      <input id="stop-loss" type="number" min="0.1" step="0.1" class="form-control form-control-sm" />
+                    </div>
+                    <div class="col-md-6">
+                      <label class="form-label" for="take-profit" data-i18n="limits.takeProfit">Sell at a gain of (%)</label>
+                      <input id="take-profit" type="number" min="0.1" step="0.1" class="form-control form-control-sm" />
+                    </div>
+                  </div>
+                </div>
                 <div class="col-12" id="off-hours-block">
                   <div class="mb-3">
                     <label class="form-label" for="early-start" data-i18n="limits.earlyStart">Start trading at (New York time)</label>
@@ -521,17 +538,7 @@
                   <div class="form-check mb-2">
                     <input id="off-hours-exits" type="checkbox" class="form-check-input" />
                     <label class="form-check-label" for="off-hours-exits" data-i18n="limits.offHoursExits">Sell outside regular hours</label>
-                    <div class="form-text" data-i18n="limits.offHoursHint">Simulation only. Sells whole shares overnight and in extended hours, Sunday evening to Friday evening. Fractions wait for the open. Keep these in line with your strategy.</div>
-                  </div>
-                  <div class="row g-3">
-                    <div class="col-md-6">
-                      <label class="form-label" for="off-hours-stop" data-i18n="limits.offHoursStop">Sell at a loss of (%)</label>
-                      <input id="off-hours-stop" type="number" min="0.1" step="0.1" class="form-control form-control-sm" />
-                    </div>
-                    <div class="col-md-6">
-                      <label class="form-label" for="off-hours-take" data-i18n="limits.offHoursTake">Sell at a gain of (%)</label>
-                      <input id="off-hours-take" type="number" min="0.1" step="0.1" class="form-control form-control-sm" />
-                    </div>
+                    <div class="form-text" data-i18n="limits.offHoursHint">Simulation only. Sells whole shares overnight and in extended hours, Sunday evening to Friday evening. Fractions wait for the open.</div>
                   </div>
                 </div>
               </div>
@@ -628,6 +635,6 @@
   <script src="/static/i18n.js?v=20261005h"></script>
   <script src="/static/app.js?v=20261005h"></script>
   <script src="/static/footer.js?v=20261006b"></script>
-  <script src="/static/bot-dashboard.js?v=20261223c"></script>
+  <script src="/static/bot-dashboard.js?v=20261223d"></script>
 </body>
 </html>
