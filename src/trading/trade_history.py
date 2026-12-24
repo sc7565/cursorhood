@@ -61,7 +61,7 @@ def compact_broker_order(order: dict[str, Any]) -> dict[str, Any]:
     amount = order.get("dollar_based_amount") or {}
     return {
         "ts": order.get("last_transaction_at") or order.get("created_at"),
-        "symbol": order.get("symbol"),
+        "symbol": order.get("symbol") or order.get("chain_symbol"),
         "side": order.get("side"),
         "type": order.get("type"),
         "state": order.get("state"),

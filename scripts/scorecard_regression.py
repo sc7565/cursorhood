@@ -161,8 +161,19 @@ async def main() -> int:
     check("not settled twice", await score_due(BOT, now=later), 0)
     summary = scorecard()["summary"][0]
     check("scored summary", (summary["scored"], summary["beat_spy"], summary["avg_edge_pct"]), (1, 1, 7.0))
+    from src.trading.allocation import record_order_sent
+
+    live_run = store.create_run(bot_id=BOT, trigger="test")
+    legs = [{"option_id": "put-f", "side": "buy", "position_effect": "open"}]
+    record_order_sent(live_run, "place_option_order", {
+        "legs": legs, "quantity": "1", "price": "0.52", "symbol": "F", "option_type": "put",
+        "expiration_date": EXPIRY, "strike_price": "12.5000",
+    })
+    record_trades(BOT)
+    live = next(t for t in scorecard()["trades"] if t["mode"] == "live")
+    check("live option recorded", (live["symbol"], live["direction"], live["notional"], live["contract"]), ("F", -1, 52.0, f"{EXPIRY} $12.5 put"))
     store.delete_bot_runs(BOT)
-    check("paper reset clears paper trades", scorecard()["trades"], [])
+    check("paper reset keeps live trades", [t["mode"] for t in scorecard()["trades"]], ["live"])
 
     print(f"\n{len(FAILURES)} failure(s)")
     return 1 if FAILURES else 0

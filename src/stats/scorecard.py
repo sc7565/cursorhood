@@ -21,6 +21,7 @@ from typing import Any
 
 from src.db.store import Store
 from src.trading.market_hours import session_close
+from src.trading.options import option_is_closing, option_meta_from_args
 
 logger = logging.getLogger(__name__)
 
@@ -139,12 +140,17 @@ def _record_live(store: Store, bot_id: str, known: set[str]) -> None:
         ).fetchall()
     for row in rows:
         key = f"live:{row['id']}"
-        order = (json.loads(row["payload_json"]) or {}).get("input") or {}
-        # Option orders carry only a contract id, so the underlying is not known here.
+        payload = json.loads(row["payload_json"]) or {}
+        order = payload.get("input") or {}
+        is_option = "option" in str(payload.get("name") or "")
         symbol = str(order.get("symbol") or "").upper()
         if key in known or not symbol:
             continue
-        buying = str(order.get("side") or "buy").lower() == "buy"
+        buying = not option_is_closing(order) if is_option else str(order.get("side") or "buy").lower() == "buy"
+        qty, price = _num(order.get("quantity")), _num(order.get("price") or order.get("limit_price"))
+        notional = _num(order.get("dollar_amount"))
+        if notional is None and qty and price:
+            notional = round(qty * price * (100 if is_option else 1), 2)
         _insert(
             store,
             {
@@ -153,13 +159,14 @@ def _record_live(store: Store, bot_id: str, known: set[str]) -> None:
                 "run_id": row["run_id"],
                 "ts": row["ts"],
                 "mode": "live",
-                "asset_class": "equity",
+                "asset_class": "option" if is_option else "equity",
                 "symbol": symbol,
+                "contract": _contract(option_meta_from_args(order)) if is_option else None,
                 "side": "buy" if buying else "sell",
-                "qty": _num(order.get("quantity")),
-                "price": _num(order.get("limit_price")),
-                "notional": _num(order.get("dollar_amount")),
-                "direction": 1 if buying else 0,
+                "qty": qty,
+                "price": price,
+                "notional": notional,
+                "direction": (-1 if order.get("option_type") == "put" else 1) if buying else 0,
                 "reason": _reason_for(store, row["run_id"]),
                 "model": _model_for(bot_id),
                 "state": "pending" if buying else "closed",

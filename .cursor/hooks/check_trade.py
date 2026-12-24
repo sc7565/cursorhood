@@ -61,10 +61,13 @@ def load_bot_app() -> dict:
         return {}
 
 
-def is_market_hours() -> bool:
+def is_market_hours(limits: dict | None = None) -> bool:
+    """Open for this bot, which may start before 9:30. Without limits, the regular session."""
+    from src.trading.market_hours import MARKET_OPEN, opening_time
     from src.trading.market_hours import is_market_hours as _is_market_hours
 
-    return _is_market_hours()
+    opens = opening_time(limits.get("early_start_et"), limits.get("asset_class") or "equity") if limits else MARKET_OPEN
+    return _is_market_hours(opens=opens)
 
 
 def log_hook(event_type: str, payload: dict) -> None:
@@ -239,8 +242,17 @@ def option_notional(args: dict) -> float | None:
 
 
 def check_equity(args: dict, limits: dict) -> None:
-    if limits.get("market_hours_only") and not is_market_hours():
-        deny("Market hours only — the regular US session is closed.")
+    if limits.get("market_hours_only") and not is_market_hours(limits):
+        deny("Market hours only — this bot's trading day is closed.")
+
+    if not is_market_hours():
+        # Robinhood's rules outside 9:30-16:00. A refused order is clearer than a queued one.
+        qty = _optional_float(args.get("quantity"))
+        if args.get("dollar_amount") or str(args.get("type") or "").lower() != "limit" or not qty or qty != int(qty):
+            deny(
+                "Outside regular hours only limit orders for whole shares work. "
+                "Use type limit with a whole-number quantity, or wait for the 9:30 ET open."
+            )
 
     symbol = order_symbol(args, "equity")
     allowed = [s.upper() for s in limits.get("allowed_symbols") or []]
@@ -339,6 +351,14 @@ def check_crypto(args: dict, limits: dict) -> None:
         deny(f"Crypto notional ${notional:.2f} exceeds max ${max_notional:.2f}")
 
 
+def is_entry(args: dict, asset_class: str) -> bool:
+    if asset_class == "option":
+        from src.trading.options import option_is_opening
+
+        return option_is_opening(args)
+    return str(args.get("side") or "buy").lower() != "sell"
+
+
 def check_order_spacing(limits: dict) -> None:
     try:
         from src.db.store import Store
@@ -399,7 +419,8 @@ def _evaluate_trade(tool_name: str, args: dict | None, rules_only: bool) -> Trad
             check_crypto(payload, limits)
         else:
             check_equity(payload, limits)
-        if not rules_only:
+        # Two stop losses in one cycle must both go through, so only entries are spaced.
+        if not rules_only and is_entry(payload, asset_class):
             check_order_spacing(limits)
         allow()
     except TradeDecision as decision:

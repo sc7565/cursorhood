@@ -143,7 +143,7 @@ async def main() -> int:
         return {}
 
     advisor._ask_async, advisor.gather_facts, advisor.hourly_signals = fake_ask, fake_facts, fake_signals
-    check("no brief before 8:30", await advisor.write_brief_if_due(BOT, et("2026-12-28 08:00")), False)
+    check("no brief too early", await advisor.write_brief_if_due(BOT, et("2026-12-28 08:00")), False)
     check("no brief on a holiday", await advisor.write_brief_if_due(BOT, et("2026-12-25 09:00")), False)
     check("nothing asked yet", len(asked), 0)
     answers[:] = [RuntimeError("down"), RuntimeError("down")]

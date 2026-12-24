@@ -48,8 +48,24 @@ async def update_scan_config(scan_id: str, **config: Any) -> Any | None:
     return await _call("update_scan_config", {"scan_id": scan_id, **config})
 
 
+def _scan_rank(row: dict[str, Any]) -> float:
+    """Busiest options first, otherwise most oversold first. The list may be cut to a limit."""
+    columns = row.get("columns") if isinstance(row.get("columns"), dict) else {}
+    for name, sign in (("Average options volume", -1), ("RSI (14, 1H)", 1)):
+        try:
+            return sign * float(columns[name])
+        except (KeyError, TypeError, ValueError):
+            continue
+    return 0.0
+
+
 def scan_symbols(payload: Any, *, limit: int = 20) -> list[str]:
-    """Pull the result symbols out of a run_scan payload."""
+    """Pull the result symbols out of a run_scan payload, most relevant first."""
+    data = payload.get("data") if isinstance(payload, dict) else None
+    result = data.get("result") if isinstance(data, dict) else None
+    if isinstance(result, dict) and isinstance(result.get("results"), list):
+        rows = [r for r in result["results"] if isinstance(r, dict) and r.get("ticker")]
+        return [str(r["ticker"]).upper() for r in sorted(rows, key=_scan_rank)][:limit]
     if isinstance(payload, dict):
         for key in ("results", "symbols", "instruments", "data", "matches"):
             value = payload.get(key)

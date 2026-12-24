@@ -16,7 +16,12 @@ from src.db.store import Store
 from src.settings.service import SettingsService
 from src.setup.mcp_client import MCPClient, use_cursor_mcp_mode
 from src.setup.mcp_servers import build_agent_mcp_servers, runner_trading_ready
-from src.trading.market_hours import compute_next_scheduled_run, is_market_hours, seconds_until_next_wake
+from src.trading.market_hours import (
+    compute_next_scheduled_run,
+    is_market_hours,
+    opening_time,
+    seconds_until_next_wake,
+)
 from runner.prompts import build_cycle_prompt, finalize_run_record, parse_sdk_message
 
 logger = logging.getLogger(__name__)
@@ -134,6 +139,7 @@ class Scheduler:
             market_hours_only=limits.market_hours_only,
             active=self._scheduler_active() and not self._running_cycle,
             trades_24_7=limits.crypto_enabled or getattr(limits, "asset_class", "") == "crypto",
+            opens=opening_time(limits.early_start_et, limits.asset_class),
         )
 
     async def _loop(self) -> None:
@@ -145,6 +151,7 @@ class Scheduler:
             market_only = limits.market_hours_only and not (
                 limits.crypto_enabled or getattr(limits, "asset_class", "") == "crypto"
             )
+            opens = opening_time(limits.early_start_et, limits.asset_class)
             can_run = (
                 not self._paused
                 and app.scheduler_enabled
@@ -152,7 +159,7 @@ class Scheduler:
                 and not self._running_cycle
                 and not self._max_runs_reached()
             )
-            if can_run and (not market_only or is_market_hours()):
+            if can_run and (not market_only or is_market_hours(opens=opens)):
                 try:
                     await self.run_once(trigger="scheduled")
                     if self._max_runs_reached():
@@ -163,6 +170,7 @@ class Scheduler:
             sleep_seconds = seconds_until_next_wake(
                 app.cycle_interval_seconds,
                 market_only,
+                opens=opens,
             )
             if can_run:
                 self._next_scheduled_run_at = datetime.now(timezone.utc) + timedelta(

@@ -182,12 +182,30 @@ class MCPClient:
                 snapshot["ok"] = False
                 snapshot["error"] = result.get("error", "get_equity_positions failed")
                 return snapshot
-            snapshot["positions"] = _compact_mcp_result(extract_mcp_data(result))
+            snapshot["positions"] = _slim_equity_positions(extract_mcp_data(result))
+
+        live_options: list[dict[str, Any]] = []
+        if asset_class == "option":
+            from src.trading.options import (
+                compact_option_positions,
+                enrich_option_positions,
+                get_option_positions,
+            )
+
+            live_options = await enrich_option_positions(
+                self, compact_option_positions(await get_option_positions(account_number))
+            )
 
         try:
             from src.simulation.ledger import get_ledger, is_simulation_mode
 
-            if is_simulation_mode(bot_id):
+            if not is_simulation_mode(bot_id):
+                # A holding must keep its price after it leaves the scan, or it can never be sold.
+                from src.stats.portfolio import _position_rows
+
+                held = live_options if asset_class == "option" else _position_rows(snapshot.get("positions"))
+                symbols.extend(str(row["symbol"]) for row in held if row.get("symbol"))
+            else:
                 ledger = get_ledger(bot_id)
                 for position in (ledger.get("positions") or {}).values():
                     if not isinstance(position, dict) or not position.get("symbol"):
@@ -239,17 +257,13 @@ class MCPClient:
                 snapshot["historical_bars_1d"] = await fetch_daily_bars(symbols)
             if account_number:
                 orders_result = await self.call_tool(
-                    "get_equity_orders",
+                    "get_option_orders" if asset_class == "option" else "get_equity_orders",
                     {"account_number": account_number},
                 )
                 if orders_result.get("ok"):
                     broker_orders_payload = extract_mcp_data(orders_result)
-            if asset_class == "option":
-                from src.trading.options import compact_option_positions, get_option_positions
-
-                rows = compact_option_positions(await get_option_positions(account_number))
-                if rows:
-                    snapshot["option_positions"] = rows
+            if live_options:
+                snapshot["option_positions"] = live_options
 
         snapshot["trade_history"] = build_trade_history(bot_id, broker_orders_payload)
 
@@ -290,7 +304,39 @@ class MCPClient:
             snapshot["earnings_calendar"] = _compact_mcp_result(calendar, max_len=2000)
 
 
-_QUOTE_FIELDS = ("symbol", "last_trade_price", "previous_close", "adjusted_previous_close")
+_QUOTE_FIELDS = (
+    "symbol",
+    "last_trade_price",
+    "previous_close",
+    "adjusted_previous_close",
+    "bid_price",
+    "ask_price",
+)
+_POSITION_FIELDS = ("symbol", "quantity", "average_buy_price", "type", "shares_available_for_sells")
+
+
+def _slim_equity_positions(raw: Any) -> Any:
+    """Keep the fields the bot reads, so holdings are never lost to the size limit."""
+    data = raw.get("data") if isinstance(raw, dict) else None
+    rows = data.get("positions") if isinstance(data, dict) else None
+    if not isinstance(rows, list):
+        return _compact_mcp_result(raw)
+    return {
+        "data": {
+            "positions": [
+                {k: row[k] for k in _POSITION_FIELDS if row.get(k) is not None} for row in rows if isinstance(row, dict)
+            ]
+        }
+    }
+
+
+def _current_price(quote: dict[str, Any]) -> Any:
+    """`last_trade_price` stays at the last regular trade, so off hours use the newer one."""
+    from src.trading.market_hours import is_market_hours
+
+    other = quote.get("last_non_reg_trade_price")
+    newer = str(quote.get("venue_last_non_reg_trade_time") or "") > str(quote.get("venue_last_trade_time") or "")
+    return other if other and newer and not is_market_hours() else quote.get("last_trade_price")
 
 
 def _slim_equity_quotes(raw: Any) -> Any:
@@ -304,6 +350,7 @@ def _slim_equity_quotes(raw: Any) -> Any:
     for row in results:
         quote = row.get("quote") if isinstance(row, dict) else None
         if isinstance(quote, dict):
+            quote = {**quote, "last_trade_price": _current_price(quote)}
             slim.append({"quote": {k: quote[k] for k in _QUOTE_FIELDS if quote.get(k) is not None}})
     return {"data": {"results": slim}}
 

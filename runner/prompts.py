@@ -24,6 +24,16 @@ def _json_compact(obj: Any) -> str:
     return json.dumps(obj, separators=(",", ":"), ensure_ascii=False)
 
 
+def _session_note() -> str:
+    from src.trading.market_hours import is_market_hours, order_session
+
+    if is_market_hours():
+        return "regular"
+    if order_session() == "regular_hours":
+        return "closed"
+    return "before or after regular hours: only limit orders for whole shares are accepted"
+
+
 def _essential_limits(limits: Any, resolved_symbols: list[str] | None = None) -> dict[str, Any]:
     asset_class = str(getattr(limits, "asset_class", None) or "equity")
     out: dict[str, Any] = {
@@ -33,6 +43,7 @@ def _essential_limits(limits: Any, resolved_symbols: list[str] | None = None) ->
         "max_order_notional_usd": limits.max_order_notional_usd,
         "max_daily_loss_usd": limits.max_daily_loss_usd,
         "market_hours_only": limits.market_hours_only,
+        "session_now": _session_note(),
         "min_seconds_between_orders": limits.min_seconds_between_orders,
     }
     if asset_class == "option":
@@ -205,6 +216,8 @@ def _open_orders_for_prompt(trade_history: dict[str, Any]) -> list[dict[str, Any
             row["qty"] = order.get("quantity")
         if order.get("ts"):
             row["ts"] = order["ts"]
+        if order.get("order_id"):
+            row["order_id"] = order["order_id"]
         rows.append(row)
     return rows
 
@@ -238,6 +251,9 @@ def _minimal_decision_context(
                 row["last_price"] = payload["last_price"]
             if payload.get("day_change_pct") is not None:
                 row["day_change_pct"] = payload["day_change_pct"]
+            for side in ("bid", "ask"):
+                if payload.get(side):
+                    row[side] = payload[side]
             if row:
                 quote_out[symbol] = row
         if quote_out:

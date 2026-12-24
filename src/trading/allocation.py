@@ -150,6 +150,11 @@ async def account_usage(client: Any, asset_class: str) -> Usage:
     args = {"account_number": account}
     portfolio = _data(await _fetch(client, "get_portfolio", args))
 
+    def require_rows(value: float | None, rows: list[Any], what: str) -> None:
+        # Holdings we cannot read must stop new buying, not look like an empty account.
+        if value and not rows:
+            raise AllocationError(f"the account holds {what} that could not be read")
+
     if asset_class == "crypto":
         # Resting crypto limit orders are not counted here.
         return Usage(used=_num(portfolio.get("crypto_value")) or 0.0)
@@ -158,6 +163,7 @@ async def account_usage(client: Any, asset_class: str) -> Usage:
         payload = await _fetch(client, "get_option_positions", {**args, "nonzero": True})
         rows = compact_option_positions(payload)
         value = _num(portfolio.get("options_value"))
+        require_rows(value, rows, "options")
         usage = Usage(
             used=max(value or 0.0, option_cost(rows, value)),
             position_count=len(rows),
@@ -167,6 +173,7 @@ async def account_usage(client: Any, asset_class: str) -> Usage:
     else:
         payload = await _fetch(client, "get_equity_positions", args)
         rows = [r for r in _data(payload).get("positions") or [] if isinstance(r, dict) and _num(r.get("quantity"))]
+        require_rows(_num(portfolio.get("equity_value")), rows, "shares")
         usage = Usage(
             used=max(_num(portfolio.get("equity_value")) or 0.0, equity_cost(rows)),
             position_count=len(rows),
@@ -245,6 +252,38 @@ def _rules():
     return module
 
 
+async def realized_today(client: Any, asset_class: str) -> float:
+    """Profit or loss on positions of this class closed since midnight New York time."""
+    accounts = _data(await _fetch(client, "get_accounts")).get("accounts") or []
+    account = next((a for a in accounts if isinstance(a, dict) and a.get("agentic_allowed")), None)
+    if not account:
+        raise AllocationError("no Agentic account found")
+    data = _data(
+        await _fetch(
+            client,
+            "get_realized_pnl",
+            {
+                "account_number": account.get("rhs_account_number") or account.get("account_number"),
+                "span": "day",
+                "asset_classes": [asset_class],
+            },
+        )
+    )
+    total = _num(data.get("total_returns"))
+    if total is None:
+        raise AllocationError("today's realized profit and loss could not be read")
+    return total
+
+
+def with_session(name: str, args: dict[str, Any]) -> dict[str, Any]:
+    """Tag a stock order with the session it is sent in, so the model cannot get it wrong."""
+    if name not in ("review_equity_order", "place_equity_order"):
+        return args
+    from src.trading.market_hours import order_session
+
+    return {**args, "market_hours": order_session()}
+
+
 async def check_live_order(
     name: str,
     args: dict[str, Any],
@@ -252,9 +291,13 @@ async def check_live_order(
     client: Any,
     bot_id: str,
     run_id: int | None,
+    details: dict[str, Any] | None = None,
 ) -> str | None:
-    """Reason to refuse a live order, or None when it may be sent."""
-    refusal = await _refusal(name, args, client=client, bot_id=bot_id, run_id=run_id)
+    """Reason to refuse a live order, or None when it may be sent.
+
+    `details`, when given, receives the order with its contract terms filled in.
+    """
+    refusal = await _refusal(name, args, client=client, bot_id=bot_id, run_id=run_id, details=details)
     if refusal and run_id is not None:
         from src.db.store import Store
 
@@ -269,6 +312,7 @@ async def _refusal(
     client: Any,
     bot_id: str,
     run_id: int | None,
+    details: dict[str, Any] | None = None,
 ) -> str | None:
     from src.settings.service import SettingsService
     from src.trading.crypto import crypto_order_notional
@@ -286,6 +330,8 @@ async def _refusal(
         elif placing and asset_class == "equity" and is_opening_order(args, asset_class):
             checked = await _with_reference_price(client, checked)
 
+        if details is not None:
+            details.update(checked)
         rules = _rules()
         decision = rules.evaluate_trade(name, checked, bot_id=bot_id, run_id=run_id)
         if decision.permission != "allow":
@@ -293,6 +339,9 @@ async def _refusal(
         if not placing or not is_opening_order(args, asset_class):
             return None
 
+        lost = -await realized_today(client, asset_class)
+        if lost >= limits.max_daily_loss_usd:
+            return f"Daily loss limit reached: ${lost:,.2f} lost today, limit ${limits.max_daily_loss_usd:,.2f}. Selling is still allowed."
         usage = await account_usage(client, asset_class)
         key = option_id_from_args(args) if asset_class == "option" else str(args.get("symbol") or "").upper()
         if asset_class != "crypto" and key not in usage.held and usage.position_count >= limits.max_open_positions:
@@ -378,5 +427,7 @@ __all__ = [
     "check_live_order",
     "check_paper_order",
     "is_opening_order",
+    "realized_today",
     "record_order_sent",
+    "with_session",
 ]

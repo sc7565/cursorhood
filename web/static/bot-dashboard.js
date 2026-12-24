@@ -1260,6 +1260,7 @@ async function loadBotConfig() {
   document.getElementById("strategy").value = s.strategy;
   const l = s.limits;
   setValue("allocated-capital", l.allocated_capital_usd);
+  setValue("early-start", l.early_start_et);
   setChecked("off-hours-exits", !!l.off_hours_exits);
   setValue("off-hours-stop", l.off_hours_stop_loss_pct ?? 5);
   setValue("off-hours-take", l.off_hours_take_profit_pct ?? 5);
@@ -1486,6 +1487,7 @@ async function saveBotConfig() {
     .filter(Boolean);
   const limitsPayload = {
       allocated_capital_usd: parseOptionalMoney(document.getElementById("allocated-capital")?.value),
+      early_start_et: document.getElementById("early-start")?.value || null,
       off_hours_exits: document.getElementById("off-hours-exits")?.checked ?? false,
       off_hours_stop_loss_pct: +(document.getElementById("off-hours-stop")?.value || 5),
       off_hours_take_profit_pct: +(document.getElementById("off-hours-take")?.value || 5),

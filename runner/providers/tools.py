@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-from src.trading.allocation import _rules, check_live_order, check_paper_order, record_order_sent
+from src.trading.allocation import _rules, check_live_order, check_paper_order, record_order_sent, with_session
 from src.trading.mcp_tools import is_order_write_tool, is_place_order_tool
 
 
@@ -155,13 +155,15 @@ async def execute_tool(
             return f"Denied: {decision.message}" if decision.permission == "deny" else decision.message
         if not token:
             return "Robinhood is not connected."
+        args = with_session(name, args)
+        details: dict[str, Any] = {}
         refusal = await check_live_order(
-            name, args, client=MCPClient(token=token), bot_id=bot_id, run_id=run_id
+            name, args, client=MCPClient(token=token), bot_id=bot_id, run_id=run_id, details=details
         )
         if refusal:
             return f"Denied: {refusal}"
         if is_place_order_tool(name):
-            record_order_sent(run_id, name, args)
+            record_order_sent(run_id, name, details)
     if not token:
         return "Robinhood is not connected."
     result = await MCPClient(token=token).call_tool(name, args)

@@ -87,6 +87,8 @@ def _quote_prices(payload: Any) -> dict[str, dict[str, float | None]]:
             "last_price": last,
             "previous_close": prev,
             "day_change_pct": day_change_pct,
+            "bid": _as_float(quote.get("bid_price")),
+            "ask": _as_float(quote.get("ask_price")),
         }
     return out
 

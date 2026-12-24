@@ -16,7 +16,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from src.setup.mcp_client import MCPClient
-from src.trading.allocation import check_live_order, check_paper_order, record_order_sent
+from src.trading.allocation import check_live_order, check_paper_order, record_order_sent, with_session
 from src.trading.mcp_tools import (
     compact_watchlists_for_prompt,
     is_order_write_tool,
@@ -333,6 +333,7 @@ async def call_tool(name: str, arguments: dict[str, Any] | None) -> dict[str, An
         raise ValueError("ROBINHOOD_MCP_TOKEN not set for robinhood-trading proxy")
     args = arguments or {}
     client = MCPClient(token=token)
+    args = with_session(name, args)
     if is_order_write_tool(name) and _paper_mode():
         async with _order_lock:
             refusal, args = await check_paper_order(
@@ -353,14 +354,17 @@ async def call_tool(name: str, arguments: dict[str, Any] | None) -> dict[str, An
     if is_order_write_tool(name):
         async with _order_lock:
             bot_id, run_id = _proxy_bot_id(), _proxy_run_id()
-            refusal = await check_live_order(name, args, client=client, bot_id=bot_id, run_id=run_id)
+            details: dict[str, Any] = {}
+            refusal = await check_live_order(
+                name, args, client=client, bot_id=bot_id, run_id=run_id, details=details
+            )
             if refusal:
                 return types.CallToolResult(
                     content=[types.TextContent(type="text", text=f"Denied: {refusal}")],
                     isError=True,
                 )
             if is_place_order_tool(name):
-                record_order_sent(run_id, name, args)
+                record_order_sent(run_id, name, details)
             result = await client.call_tool(name, args)
     else:
         result = await client.call_tool(name, args)

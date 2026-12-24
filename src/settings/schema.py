@@ -119,12 +119,20 @@ class LimitsConfig(BaseModel):
 
 
 
+    early_start_et: str | None = Field(default=None, pattern=r"^0[4-9]:[0-5]\d$")
+    """Stock bots only: start before the 9:30 open, e.g. "06:00" New York time."""
+
     off_hours_exits: bool = False
     """Let a stock bot sell whole shares outside regular hours. Paper trading only."""
 
     off_hours_stop_loss_pct: float = Field(default=5.0, gt=0, le=100)
 
     off_hours_take_profit_pct: float = Field(default=5.0, gt=0, le=1000)
+
+    @field_validator("early_start_et", mode="before")
+    @classmethod
+    def empty_start_to_none(cls, v: object) -> object | None:
+        return None if v == "" else v
 
     @field_validator("allocated_capital_usd", mode="before")
     @classmethod

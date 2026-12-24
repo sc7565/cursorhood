@@ -240,6 +240,8 @@ def execute_local_agent_run(
         name=f"robinhood-{bot_id}",
         local=LocalAgentOptions(cwd=project_root),
         mcp_servers=mcp_servers,
+        # No shell, file or web tools: every order has to go through the checked proxy.
+        tools=["mcp"],
         mode="agent",
     )
 

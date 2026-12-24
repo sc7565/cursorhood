@@ -138,10 +138,49 @@ def compact_option_positions(payload: Any) -> list[dict[str, Any]]:
             entry["mark"] = mark
         if cost is not None and mark is not None:
             entry["pnl"] = round((mark - cost) * qty * OPTION_MULTIPLIER, 2)
-        if row.get("id") or row.get("option_id"):
-            entry["option_id"] = str(row.get("option_id") or row.get("id"))
+        option_id = row.get("option_id") or row.get("instrument_id") or row.get("id")
+        if option_id:
+            entry["option_id"] = str(option_id)
         out.append(entry)
     return out
+
+
+async def enrich_option_positions(client: Any, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Add contract terms, today's price and percent gain, looked up by contract id."""
+    ids = [r["option_id"] for r in rows if r.get("option_id")]
+    if not ids:
+        return rows
+
+    async def fetch(tool: str, args: dict[str, Any]) -> list[dict[str, Any]]:
+        result = await client.call_tool(tool, args)
+        return _rows(extract_mcp_data(result), "instruments", "results") if result.get("ok") else []
+
+    terms = {str(r.get("id")): r for r in await fetch("get_option_instruments", {"ids": ",".join(ids)})}
+    quotes = {
+        str(q.get("instrument_id")): q
+        for q in (r.get("quote") or {} for r in await fetch("get_option_quotes", {"instrument_ids": ids}))
+    }
+    for row in rows:
+        term, quote = terms.get(row.get("option_id")), quotes.get(row.get("option_id"))
+        if term:
+            row.update(
+                symbol=str(term.get("chain_symbol") or row["symbol"]).upper(),
+                expiry=str(term.get("expiration_date"))[:10],
+                dte=days_to_expiry(term.get("expiration_date")),
+                strike=_to_float(term.get("strike_price")),
+                type=term.get("type"),
+            )
+        mark = _to_float((quote or {}).get("mark_price"))
+        cost = row.get("avg_cost")
+        if mark:
+            row["mark"], row["bid"] = mark, _to_float(quote.get("bid_price"))
+            if cost:
+                # Cost may be quoted per contract. Use the reading nearest the price.
+                per_share = min((cost, cost / OPTION_MULTIPLIER), key=lambda c: max(c, mark) / min(c, mark))
+                row["avg_cost"] = round(per_share, 4)
+                row["pnl"] = round((mark - per_share) * row["qty"] * OPTION_MULTIPLIER, 2)
+                row["pnl_pct"] = round((mark / per_share - 1) * 100, 2)
+    return rows
 
 
 def compact_chain(

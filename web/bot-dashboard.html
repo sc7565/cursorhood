@@ -513,6 +513,11 @@
                   <input id="min-gap" type="number" class="form-control form-control-sm" />
                 </div>
                 <div class="col-12" id="off-hours-block">
+                  <div class="mb-3">
+                    <label class="form-label" for="early-start" data-i18n="limits.earlyStart">Start trading at (New York time)</label>
+                    <input id="early-start" type="time" min="04:00" max="09:30" class="form-control form-control-sm" />
+                    <div class="form-text" data-i18n="limits.earlyStartHint">Leave blank for the 9:30 AM open. Before then, only limit orders for whole shares are possible.</div>
+                  </div>
                   <div class="form-check mb-2">
                     <input id="off-hours-exits" type="checkbox" class="form-check-input" />
                     <label class="form-check-label" for="off-hours-exits" data-i18n="limits.offHoursExits">Sell outside regular hours</label>
@@ -623,6 +628,6 @@
   <script src="/static/i18n.js?v=20261005h"></script>
   <script src="/static/app.js?v=20261005h"></script>
   <script src="/static/footer.js?v=20261006b"></script>
-  <script src="/static/bot-dashboard.js?v=20261223b"></script>
+  <script src="/static/bot-dashboard.js?v=20261223c"></script>
 </body>
 </html>

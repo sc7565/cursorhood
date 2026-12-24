@@ -51,7 +51,8 @@ class FakeBroker:
             return {"ok": False, "error": "unavailable"}
         d = self.data
         body = {
-            "get_accounts": {"accounts": [{"account_number": "TEST", "agentic_allowed": True}]},
+            "get_accounts": {"accounts": [{"account_number": "TEST", "rhs_account_number": "RHS", "agentic_allowed": True}]},
+            "get_realized_pnl": {"total_returns": d.get("realized", "0")},
             "get_portfolio": {"equity_value": d.get("equity", "0"), "options_value": d.get("options", "0")},
             "get_equity_positions": {"positions": d.get("equity_rows", [])},
             "get_option_positions": {"positions": d.get("option_rows", [])},
@@ -112,6 +113,12 @@ async def main() -> int:
         }
         return await check_live_order("place_option_order", order, client=broker, bot_id="gate-option", run_id=option_run)
 
+    from src.trading import allocation
+
+    rules = allocation._rules()
+    real_hours = rules.is_market_hours
+    rules.is_market_hours = lambda limits=None: True
+
     empty = FakeBroker(expiry=expiry)
     check("equity buy inside budget", await stock(empty, dollar_amount="100"), None)
     check("equity dollar_amount over order cap", await stock(empty, dollar_amount="500"), "exceeds max")
@@ -168,6 +175,70 @@ async def main() -> int:
     )
     check("option cost per share", None if option_cost([{"qty": 2, "avg_cost": 0.5}], 90) == 100 else "wrong", None)
     check("option cost per contract", None if option_cost([{"qty": 2, "avg_cost": 50}], 90) == 100 else "wrong", None)
+
+    # --- daily loss, unreadable holdings, exits
+    check("loss under the limit", await option(FakeBroker(expiry=expiry, realized="-49.99"), price="0.52"), None)
+    losing = FakeBroker(expiry=expiry, realized="-50")
+    check("daily loss stops new buys", await option(losing, price="0.52"), "daily loss limit")
+    check("daily loss still allows selling", await option(losing, side="sell", effect="close", price="0.20"), None)
+    blind = FakeBroker(expiry=expiry, options="120")
+    check("unreadable holdings stop buying", await option(blind, price="0.52"), "could not be read")
+    check("exit right after an order", await stock(busy, symbol="AMD", side="sell", quantity="3"), None)
+
+    # --- before 9:30
+    rules.is_market_hours = lambda limits=None: limits is not None
+    store = Store()
+    with store.connect() as conn:
+        conn.execute("DELETE FROM agent_events WHERE type = 'order_sent'")
+    check("early dollar order", await stock(empty, dollar_amount="100"), "whole shares")
+    check("early fraction", await stock(empty, type="limit", quantity="0.5", limit_price="50"), "whole shares")
+    check("early market sell", await stock(busy, symbol="AMD", side="sell", quantity="3"), "whole shares")
+    check("early whole-share limit", await stock(empty, type="limit", quantity="2", limit_price="50"), None)
+    rules.is_market_hours = real_hours
+
+    from datetime import datetime, time, timezone
+    from zoneinfo import ZoneInfo
+
+    from src.setup.mcp_client import MCPClient, _current_price
+    from src.trading import market_hours as mh
+    from src.trading.options import enrich_option_positions
+    from src.trading.scanners import scan_symbols
+
+    def same(label, actual, expected):
+        check(label, None if actual == expected else f"got {actual!r}", None)
+
+    et = lambda text: datetime.fromisoformat(text).replace(tzinfo=ZoneInfo("America/New_York"))
+    six = mh.opening_time("06:00")
+    same("early start", (six, mh.opening_time("06:00", "option"), mh.opening_time(None)), (time(6), time(9, 30), time(9, 30)))
+    same("open at six", [mh.is_market_hours(et(f"2026-12-24 {t}"), opens=six) for t in ("05:59", "06:00", "12:59", "13:00")], [False, True, True, False])
+    same("next start skips the holiday", mh.next_market_open(et("2026-12-24 14:00"), opens=six), et("2026-12-28 06:00"))
+    same("wakes at six", mh.seconds_until_next_wake(300, True, et("2026-12-24 05:00"), opens=six), 3600.0)
+    same("order sessions", [mh.order_session(et(f"2026-12-24 {t}")) for t in ("06:30", "07:30", "10:00")], ["all_day_hours", "extended_hours", "regular_hours"])
+    rows = [{"ticker": t, "columns": {"RSI (14, 1H)": v}} for t, v in (("B", "37"), ("A", "21"), ("C", "30"))]
+    same("scan order", scan_symbols({"data": {"result": {"results": rows}}}, limit=2), ["A", "C"])
+    quote = {
+        "last_trade_price": "10", "venue_last_trade_time": "2026-12-23T21:00:00Z",
+        "last_non_reg_trade_price": "9", "venue_last_non_reg_trade_time": "2026-12-24T11:00:00Z",
+    }
+    real_open = mh.is_market_hours
+    mh.is_market_hours = lambda *a, **k: False
+    same("price before the open", _current_price(quote), "9")
+    mh.is_market_hours = lambda *a, **k: True
+    same("price in regular hours", _current_price(quote), "10")
+    mh.is_market_hours = real_open
+
+    class Contracts:
+        async def call_tool(self, name, args=None):
+            data = (
+                {"instruments": [{"id": "c1", "chain_symbol": "F", "expiration_date": expiry, "strike_price": "12.5", "type": "put"}]}
+                if name == "get_option_instruments"
+                else {"results": [{"quote": {"instrument_id": "c1", "mark_price": "0.30", "bid_price": "0.28"}}]}
+            )
+            return {"ok": True, "result": {"data": data}}
+
+    for cost in (0.5, 50.0):
+        row = (await enrich_option_positions(Contracts(), [{"option_id": "c1", "symbol": "", "qty": 1.0, "avg_cost": cost}]))[0]
+        same(f"live contract, cost {cost}", (row["symbol"], row["type"], row["dte"], row["pnl_pct"], row["pnl"]), ("F", "put", 30, -40.0, -20.0))
 
     print(f"\n{len(FAILURES)} failure(s)")
     return 1 if FAILURES else 0

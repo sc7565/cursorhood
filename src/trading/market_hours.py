@@ -4,6 +4,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from functools import lru_cache
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+PRE_MARKET = time(7, 0)
 MARKET_OPEN = time(9, 30)
 MARKET_CLOSE = time(16, 0)
 EARLY_CLOSE = time(13, 0)
@@ -92,24 +93,39 @@ def session_close(day: date) -> datetime:
     return datetime.combine(day, market_close_on(day), tzinfo=get_et_tz())
 
 
-def is_market_hours(dt: datetime | None = None) -> bool:
+def opening_time(early_start: str | None, asset_class: str = "equity") -> time:
+    """When a bot's day starts. Only stocks can trade before the regular open."""
+    if early_start and asset_class == "equity":
+        return min(time.fromisoformat(early_start), MARKET_OPEN)
+    return MARKET_OPEN
+
+
+def is_market_hours(dt: datetime | None = None, *, opens: time = MARKET_OPEN) -> bool:
     dt = to_et(dt or datetime.now(get_et_tz()))
-    return is_trading_day(dt.date()) and MARKET_OPEN <= dt.time() < market_close_on(dt.date())
+    return is_trading_day(dt.date()) and opens <= dt.time() < market_close_on(dt.date())
 
 
-def next_market_open(after: datetime | None = None) -> datetime:
+def order_session(dt: datetime | None = None) -> str:
+    """Robinhood's `market_hours` value for a stock order sent now."""
+    dt = to_et(dt or datetime.now(get_et_tz()))
+    if is_market_hours(dt) or not is_trading_day(dt.date()):
+        return "regular_hours"
+    return "all_day_hours" if dt.time() < PRE_MARKET else "extended_hours"
+
+
+def next_market_open(after: datetime | None = None, *, opens: time = MARKET_OPEN) -> datetime:
     """Earliest regular market open on or after `after` when outside market hours."""
     after = to_et(after or datetime.now(get_et_tz()))
-    if is_market_hours(after):
+    if is_market_hours(after, opens=opens):
         return after
 
     day: date = after.date()
     for _ in range(366):
         if is_trading_day(day):
-            open_dt = datetime.combine(day, MARKET_OPEN, tzinfo=get_et_tz())
+            open_dt = datetime.combine(day, opens, tzinfo=get_et_tz())
             if open_dt > after:
                 return open_dt
-            if day == after.date() and after.time() < MARKET_OPEN:
+            if day == after.date() and after.time() < opens:
                 return open_dt
         day += timedelta(days=1)
     raise RuntimeError("Could not find next market open")
@@ -121,14 +137,15 @@ def seconds_until_next_wake(
     now: datetime | None = None,
     *,
     trades_24_7: bool = False,
+    opens: time = MARKET_OPEN,
 ) -> float:
     """Seconds until the next cycle. Crypto-enabled bots never sleep to the open."""
     now = now or datetime.now(timezone.utc)
     now_et = to_et(now)
     if not market_hours_only or trades_24_7:
         return float(interval)
-    if not is_market_hours(now_et):
-        nmo = next_market_open(now_et)
+    if not is_market_hours(now_et, opens=opens):
+        nmo = next_market_open(now_et, opens=opens)
         return max(1.0, (nmo - now_et).total_seconds())
     close_today = session_close(now_et.date())
     until_close = (close_today - now_et).total_seconds()
@@ -142,9 +159,10 @@ def compute_next_scheduled_run(
     active: bool,
     now: datetime | None = None,
     trades_24_7: bool = False,
+    opens: time = MARKET_OPEN,
 ) -> datetime | None:
     if not active:
         return None
     now = now or datetime.now(timezone.utc)
-    secs = seconds_until_next_wake(interval, market_hours_only, now, trades_24_7=trades_24_7)
+    secs = seconds_until_next_wake(interval, market_hours_only, now, trades_24_7=trades_24_7, opens=opens)
     return now + timedelta(seconds=secs)

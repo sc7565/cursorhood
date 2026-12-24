@@ -20,16 +20,16 @@ import logging
 import math
 import statistics
 import tempfile
-from datetime import datetime, time, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from src.db.store import Store, utc_now
 from src.settings.service import SettingsService
-from src.trading.market_hours import is_trading_day, session_close, to_et
+from src.trading.market_hours import is_trading_day, opening_time, session_close, to_et
 
 logger = logging.getLogger(__name__)
 
-BRIEF_FROM = time(8, 30)
+_BRIEF_LEAD = timedelta(minutes=60)
 _BRIEF_ATTEMPTS = 2
 _BRIEF_RETRY = timedelta(minutes=15)
 # A later review could be coloured by how the trade has already moved.
@@ -303,13 +303,15 @@ async def write_brief(bot_id: str) -> dict[str, Any]:
 
 
 async def write_brief_if_due(bot_id: str, now: datetime | None = None) -> bool:
-    """Write today's brief once, from 8:30 ET until the close on trading days."""
+    """Write today's brief once, from an hour before the bot starts until the close."""
     now = now or datetime.now(timezone.utc)
     et = to_et(now)
     app = SettingsService(bot_id).read_bot_app()
     if not app.daily_brief or not is_trading_day(et.date()):
         return False
-    if et.time() < BRIEF_FROM or et >= session_close(et.date()):
+    limits = SettingsService(bot_id).read_limits()
+    starts = datetime.combine(et.date(), opening_time(limits.early_start_et, limits.asset_class), tzinfo=et.tzinfo)
+    if et < starts - _BRIEF_LEAD or et >= session_close(et.date()):
         return False
     day = et.date().isoformat()
     if read_brief(bot_id, day):
