@@ -40,6 +40,9 @@
       <li class="nav-item" role="presentation">
         <button class="nav-link" type="button" data-tab="bots" role="tab" data-i18n="stats.tabBots">Bots</button>
       </li>
+      <li class="nav-item" role="presentation">
+        <button class="nav-link" type="button" data-tab="scorecard" role="tab" data-i18n="stats.tabScorecard">Scorecard</button>
+      </li>
     </ul>
 
     <div id="panel-overview">
@@ -77,6 +80,51 @@
         </div>
       </div>
     </div>
+
+    <div id="panel-scorecard" class="d-none">
+      <h2 class="h6" data-i18n="stats.briefTitle">Today's brief</h2>
+      <div id="score-briefs" class="mb-4"></div>
+      <h2 class="h6" data-i18n="stats.scoreTitle">Results</h2>
+      <p class="text-secondary small" data-i18n="stats.scoreIntro">Each buy is compared with SPY over the 5 trading days after it. Options are judged on the direction of the underlying stock.</p>
+      <div class="rh-card mb-4">
+        <div class="table-responsive">
+          <table class="table table-dark mb-0 align-middle">
+            <thead>
+              <tr>
+                <th data-i18n="stats.tableBot">Bot</th>
+                <th data-i18n="stats.scoreMode">Mode</th>
+                <th data-i18n="stats.scoreEntries">Buys</th>
+                <th data-i18n="stats.scoreBeat">Beat SPY</th>
+                <th data-i18n="stats.scoreEdge">Average vs SPY</th>
+                <th data-i18n="stats.scoreWins">Closed at a profit</th>
+                <th data-i18n="stats.scoreRealized">Realized P/L</th>
+                <th data-i18n="stats.scoreReview">Second opinion</th>
+                <th data-i18n="stats.scoreEvidence">Evidence</th>
+              </tr>
+            </thead>
+            <tbody id="score-summary"></tbody>
+          </table>
+        </div>
+      </div>
+      <h2 class="h6" data-i18n="stats.scoreRecent">Recent trades</h2>
+      <div class="rh-card">
+        <div class="table-responsive">
+          <table class="table table-dark mb-0 align-middle">
+            <thead>
+              <tr>
+                <th data-i18n="stats.scoreWhen">When</th>
+                <th data-i18n="stats.tableBot">Bot</th>
+                <th data-i18n="stats.scoreTrade">Trade</th>
+                <th data-i18n="stats.scoreResult">Result</th>
+                <th data-i18n="stats.scoreReason">Reason given</th>
+                <th data-i18n="stats.scoreReview">Second opinion</th>
+              </tr>
+            </thead>
+            <tbody id="score-trades"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
   </main>
 
   <div id="toast" class="toast rh-toast text-bg-dark border border-success" role="alert">
@@ -88,6 +136,6 @@
   <script src="/static/i18n.js?v=20261005h"></script>
   <script src="/static/app.js?v=20261006a"></script>
   <script src="/static/footer.js?v=20261006b"></script>
-  <script src="/static/statistics.js?v=20261018g"></script>
+  <script src="/static/statistics.js?v=20261223b"></script>
 </body>
 </html>

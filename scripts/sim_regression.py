@@ -48,7 +48,7 @@ class StubBroker(PaperBroker):
     def save(self):
         return self.ledger
 
-    def _quote_price(self, symbol, asset_class, quotes):
+    def _quote_price(self, symbol, asset_class, quotes, meta=None):
         return self.prices.get(str(symbol).upper())
 
 

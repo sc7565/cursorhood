@@ -14,7 +14,8 @@ function setView(mode) {
 }
 
 function showStatsTab(tab) {
-  statsTab = tab === "bots" ? "bots" : "overview";
+  statsTab = ["bots", "scorecard"].includes(tab) ? tab : "overview";
+  document.getElementById("panel-scorecard").classList.toggle("d-none", statsTab !== "scorecard");
   document.getElementById("panel-overview").classList.toggle("d-none", statsTab !== "overview");
   document.getElementById("panel-bots").classList.toggle("d-none", statsTab !== "bots");
   document.querySelectorAll("#stats-tabs .nav-link").forEach((btn) => {
@@ -303,7 +304,105 @@ function renderTable(bots) {
     .join("");
 }
 
+function signedPct(value) {
+  if (value == null) return t("common.emDash");
+  return `${value > 0 ? "+" : ""}${Number(value).toFixed(2)}%`;
+}
+
+function signedMoney(value) {
+  if (value == null) return t("common.emDash");
+  return `${value < 0 ? "-" : value > 0 ? "+" : ""}$${Math.abs(Number(value)).toFixed(2)}`;
+}
+
+function ratio(part, whole) {
+  return whole ? t("stats.scoreRatio", { part, whole }) : t("common.emDash");
+}
+
+function tradeResult(row) {
+  if (row.realized_pnl != null) return signedMoney(row.realized_pnl);
+  if (row.state === "scored") return t("stats.scoreVsSpy", { edge: signedPct(row.edge_pct) });
+  if (row.state === "pending") return t("stats.scorePending");
+  return t("common.emDash");
+}
+
+function reviewSummary(b) {
+  if (!b.allowed && !b.objected) return t("common.emDash");
+  return t("stats.reviewSummary", {
+    allowed: b.allowed,
+    allowedEdge: signedPct(b.allowed_edge_pct),
+    objected: b.objected,
+    objectedEdge: signedPct(b.objected_edge_pct),
+  });
+}
+
+function reviewText(row) {
+  if (!row.review_verdict) return t("common.emDash");
+  const label = t(row.review_verdict === "object" ? "stats.reviewObject" : "stats.reviewAllow");
+  return `${label} ${row.review_text || ""}`.trim();
+}
+
+function renderBriefs(briefs) {
+  const order = ["avoid", "favorable", "neutral"];
+  document.getElementById("score-briefs").innerHTML = (briefs || [])
+    .map((b) => {
+      const rows = Object.entries(b.symbols || {})
+        .sort((x, y) => order.indexOf(x[1].stance) - order.indexOf(y[1].stance))
+        .map(([symbol, item]) => `<tr>
+          <td>${escapeHtml(symbol)}</td>
+          <td>${escapeHtml(t(`stats.stance_${item.stance}`))}</td>
+          <td class="small">${escapeHtml(item.note)}</td>
+        </tr>`)
+        .join("");
+      return `<details class="rh-card p-3 mb-2">
+        <summary><strong>${escapeHtml(b.name)}</strong> <span class="text-secondary small">${escapeHtml(b.model)}</span>
+          <div class="small mt-1">${escapeHtml(b.market)}</div></summary>
+        <div class="table-responsive mt-2"><table class="table table-dark table-sm mb-0"><tbody>${rows}</tbody></table></div>
+      </details>`;
+    })
+    .join("") || `<p class="text-secondary small mb-0">${escapeHtml(t("stats.briefEmpty"))}</p>`;
+}
+
+async function refreshScorecard() {
+  const summary = document.getElementById("score-summary");
+  const trades = document.getElementById("score-trades");
+  try {
+    const data = await api("/api/statistics/scorecard");
+    renderBriefs(data.briefs);
+    summary.innerHTML = (data.summary || [])
+      .map((b) => `<tr>
+        <td>${escapeHtml(b.name)}</td>
+        <td>${escapeHtml(t(b.mode === "live" ? "stats.scoreLive" : "stats.scorePaper"))}</td>
+        <td>${b.entries}</td>
+        <td>${escapeHtml(ratio(b.beat_spy, b.scored))}</td>
+        <td>${escapeHtml(signedPct(b.avg_edge_pct))}</td>
+        <td>${escapeHtml(ratio(b.wins, b.closed))}</td>
+        <td>${escapeHtml(signedMoney(b.realized_pnl))}</td>
+        <td class="small">${escapeHtml(reviewSummary(b))}</td>
+        <td class="text-secondary small">${escapeHtml(
+          b.enough_data
+            ? t("stats.scoreEnough", { n: b.scored })
+            : t("stats.scoreTooFew", { n: b.scored, min: data.min_sample })
+        )}</td>
+      </tr>`)
+      .join("") || `<tr><td colspan="9" class="text-secondary">${escapeHtml(t("stats.scoreEmpty"))}</td></tr>`;
+    trades.innerHTML = (data.trades || [])
+      .map((row) => `<tr>
+        <td class="text-secondary small text-nowrap">${escapeHtml(formatRunTime(row.ts))}</td>
+        <td>${escapeHtml(row.name)}</td>
+        <td>${escapeHtml([t(row.side === "buy" ? "stats.scoreBuy" : "stats.scoreSell"), row.symbol, row.contract].filter(Boolean).join(" "))}</td>
+        <td class="text-nowrap">${escapeHtml(tradeResult(row))}</td>
+        <td class="small">${escapeHtml(row.reason || t("common.emDash"))}</td>
+        <td class="small">${escapeHtml(reviewText(row))}</td>
+      </tr>`)
+      .join("") || `<tr><td colspan="6" class="text-secondary">${escapeHtml(t("stats.scoreEmpty"))}</td></tr>`;
+  } catch (err) {
+    summary.innerHTML = `<tr><td colspan="8">${escapeHtml(String(err.message || err))}</td></tr>`;
+    trades.innerHTML = "";
+  }
+}
+
 async function refresh() {
+  refreshScorecard();
   try {
     const [data] = await Promise.all([api("/api/statistics"), loadCursorModelLabels()]);
     lastData = data;

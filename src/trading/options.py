@@ -46,7 +46,7 @@ async def get_option_quotes(option_ids: list[str]) -> Any | None:
     ids = [str(i) for i in option_ids if i]
     if not ids:
         return None
-    return await _call("get_option_quotes", {"option_ids": ids})
+    return await _call("get_option_quotes", {"instrument_ids": ids})
 
 
 async def get_option_positions(account_number: str | None = None) -> Any | None:
@@ -287,10 +287,21 @@ def option_order_notional(args: dict[str, Any]) -> float | None:
     return abs(qty) * price * OPTION_MULTIPLIER
 
 
-def option_side_is_sell(args: dict[str, Any]) -> bool:
-    side = option_side_from_args(args)
-    if side in ("sell", "sell_to_open", "sell_to_close", "short"):
+def option_is_closing(args: dict[str, Any]) -> bool:
+    """True when the order only reduces a position the account already holds."""
+    if option_side_from_args(args) in ("sell_to_close", "buy_to_close"):
         return True
     leg = first_option_leg(args)
-    position_effect = str(args.get("position_effect") or leg.get("position_effect") or "").lower()
-    return side == "sell" or (position_effect == "open" and side.startswith("sell"))
+    effect = str(args.get("position_effect") or leg.get("position_effect") or "").lower()
+    return effect == "close"
+
+
+def option_is_opening(args: dict[str, Any]) -> bool:
+    return not option_is_closing(args)
+
+
+def option_side_is_sell(args: dict[str, Any]) -> bool:
+    """True for selling premium. Selling to close a long contract does not count."""
+    if option_is_closing(args):
+        return False
+    return option_side_from_args(args).startswith(("sell", "short"))

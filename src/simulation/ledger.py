@@ -96,7 +96,7 @@ def _ledger_as_mcp_snapshot(
     for position in _sorted_positions(ledger):
         asset_class = str(position.get("asset_class") or pos.EQUITY)
         symbol = str(position.get("symbol"))
-        price = resolve_price(symbol, asset_class, quotes_payload)
+        price = resolve_price(symbol, asset_class, quotes_payload, meta=position.get("meta"))
         invested += pos.market_value(position, price)
         if asset_class != pos.EQUITY:
             continue
@@ -218,8 +218,8 @@ def _positions_for_class(
         if str(position.get("asset_class")) != asset_class:
             continue
         symbol = str(position.get("symbol"))
-        price = resolve_price(symbol, asset_class, quotes)
         meta = position.get("meta") or {}
+        price = resolve_price(symbol, asset_class, quotes, meta=meta)
         row: dict[str, Any] = {
             "symbol": symbol,
             "qty": float(position.get("qty") or 0),
@@ -227,11 +227,17 @@ def _positions_for_class(
         }
         if asset_class == pos.CRYPTO:
             row["pair"] = symbol
-        for key in ("expiry", "strike", "type"):
+        for key in ("option_id", "expiry", "strike", "type"):
             if meta.get(key) is not None:
                 row[key] = meta[key]
+        if meta.get("expiry"):
+            from src.trading.options import days_to_expiry
+
+            row["dte"] = days_to_expiry(meta["expiry"])
         if price is not None:
             row["mark"] = price
+            if row["avg_cost"]:
+                row["pnl_pct"] = round((price / row["avg_cost"] - 1) * 100, 2)
             row["pnl"] = round(
                 pos.market_value(position, price) - pos.cost_basis(position), 2
             )
@@ -455,7 +461,15 @@ def apply_status_log(
     if not symbols:
         return
 
+    limits = SettingsService(bot_id).read_limits()
+    if limits.asset_class != pos.EQUITY:
+        # A log entry names an underlying, not a contract. Filling it would buy shares.
+        return
+
     store = Store()
+    if run_id and any(ev.get("type") == "hook_deny" for ev in store.get_events(run_id)):
+        # The order was refused, so a logged buy or sell must not fill it anyway.
+        return
     snapshot = _snapshot_from_run(store, run_id) if run_id else None
     quotes = snapshot.get("quotes") if snapshot else None
 
@@ -464,7 +478,6 @@ def apply_status_log(
             bot_id, snapshot["portfolio"], snapshot.get("positions"), quotes
         )
 
-    limits = SettingsService(bot_id).read_limits()
     notional = _as_float(data.get("notional") or data.get("order_notional"))
     if notional is None:
         notional = float(limits.max_order_notional_usd)
@@ -558,7 +571,7 @@ def build_simulation_overview(
         symbol = str(position.get("symbol"))
         qty = float(position.get("qty") or 0)
         avg_cost = float(position.get("avg_cost") or 0)
-        last_price = resolve_price(symbol, asset_class, quotes_payload) or avg_cost
+        last_price = resolve_price(symbol, asset_class, quotes_payload, meta=position.get("meta")) or avg_cost
         value = pos.market_value(position, last_price)
         basis = pos.cost_basis(position)
         unrealized = value - basis if basis else None

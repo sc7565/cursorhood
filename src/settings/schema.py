@@ -20,6 +20,9 @@ class LimitsConfig(BaseModel):
 
     max_daily_loss_usd: float = Field(gt=0, le=1_000_000)
 
+    allocated_capital_usd: float | None = Field(default=None, gt=0, le=10_000_000)
+    """Most of the shared account this bot may have invested. None means no budget."""
+
     allowed_symbols: list[str] = Field(default_factory=list)
 
     max_open_positions: int = Field(ge=1, le=100)
@@ -116,6 +119,18 @@ class LimitsConfig(BaseModel):
 
 
 
+    off_hours_exits: bool = False
+    """Let a stock bot sell whole shares outside regular hours. Paper trading only."""
+
+    off_hours_stop_loss_pct: float = Field(default=5.0, gt=0, le=100)
+
+    off_hours_take_profit_pct: float = Field(default=5.0, gt=0, le=1000)
+
+    @field_validator("allocated_capital_usd", mode="before")
+    @classmethod
+    def empty_budget_to_none(cls, v: object) -> object | None:
+        return None if v == "" else v
+
     @field_validator("symbol_source_ref", mode="before")
 
     @classmethod
@@ -157,6 +172,13 @@ class BotAppConfig(BaseModel):
     context_profile: Literal["minimal", "standard", "research"] = "minimal"
 
     scanners_enabled: bool = True
+
+    daily_brief: bool = False
+
+    trade_review: bool = False
+
+    advisor_model: str = "claude-opus-5-6"
+    """Model for the brief and the review. It has no tools and cannot trade."""
 
     simulation_slippage_bps: float = Field(default=0.0, ge=0, le=1000)
 

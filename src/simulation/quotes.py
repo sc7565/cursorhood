@@ -129,6 +129,9 @@ async def _fetch_option(option_id: str) -> float | None:
 
 def _first_price(payload: Any, symbol: str) -> float | None:
     rows: list[Any] = []
+    # Robinhood wraps rows as {"data": {"results": [...]}}.
+    if isinstance(payload, dict) and isinstance(payload.get("data"), dict):
+        payload = payload["data"]
     if isinstance(payload, list):
         rows = payload
     elif isinstance(payload, dict):
@@ -146,7 +149,7 @@ def _first_price(payload: Any, symbol: str) -> float | None:
         if not isinstance(row, dict):
             continue
         quote = row.get("quote") if isinstance(row.get("quote"), dict) else row
-        row_symbol = str(quote.get("symbol") or quote.get("id") or "").upper()
+        row_symbol = str(quote.get("symbol") or quote.get("instrument_id") or quote.get("id") or "").upper()
         if row_symbol and symbol and row_symbol != symbol.upper():
             continue
         for key in ("mark_price", "last_trade_price", "last_price", "price", "ask_price", "bid_price"):

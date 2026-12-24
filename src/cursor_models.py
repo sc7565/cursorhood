@@ -22,6 +22,8 @@ _FALLBACK_MODELS: tuple[tuple[str, str], ...] = (
     ("composer-2.5", "Composer 2.5"),
     ("grok-4.6", "Cursor Grok 4.6"),
     ("grok-4.5", "Cursor Grok 4.5"),
+    ("claude-opus-5-6", "Claude Opus 5.6"),
+    ("claude-sonnet-5-6", "Claude Sonnet 5.6"),
 )
 
 _CACHE_TTL_SEC = 60.0
@@ -204,6 +206,11 @@ async def fetch_account_models(api_key: str | None = None) -> dict[str, Any]:
                 live = True
         except Exception as exc:
             error = str(exc)
+            if "permission_denied" in error:
+                error = (
+                    "Cursor refused to list models for this API key. Service account keys "
+                    "need the agent scope; a personal key from cursor.com/settings also works."
+                )
     else:
         error = "No Cursor API key configured"
 

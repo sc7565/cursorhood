@@ -11,6 +11,7 @@ from src.db.migrate import (
     migrate_bot_settings_table,
     migrate_run_numbers,
     migrate_run_provider_column,
+    migrate_trade_review_columns,
     migrate_run_usage_columns,
     run_migrations,
 )
@@ -40,6 +41,7 @@ class Store:
             migrate_bot_settings_table(conn)
             migrate_run_usage_columns(conn)
             migrate_run_provider_column(conn)
+            migrate_trade_review_columns(conn)
 
     @contextmanager
     def connect(self) -> Iterator[sqlite3.Connection]:
@@ -377,6 +379,8 @@ class Store:
             return result
 
     def get_last_order_time(self, bot_id: str | None = None) -> str | None:
+        """When a live order was last sent. Attempts do not count: the `tool_call`
+        event is logged before the check runs, so an order would block itself."""
         with self.connect() as conn:
             if bot_id:
                 row = conn.execute(
@@ -384,8 +388,7 @@ class Store:
                     SELECT e.ts FROM agent_events e
                     JOIN agent_runs r ON r.id = e.run_id
                     WHERE r.bot_id = ?
-                      AND e.type IN ('hook_allow', 'tool_call')
-                      AND e.payload_json LIKE '%place_equity_order%'
+                      AND e.type = 'order_sent'
                     ORDER BY e.id DESC
                     LIMIT 1
                     """,
@@ -395,8 +398,7 @@ class Store:
                 row = conn.execute(
                     """
                     SELECT ts FROM agent_events
-                    WHERE type IN ('hook_allow', 'tool_call')
-                      AND payload_json LIKE '%place_equity_order%'
+                    WHERE type = 'order_sent'
                     ORDER BY id DESC
                     LIMIT 1
                     """
@@ -568,6 +570,8 @@ class Store:
                 """,
                 (bot_id,),
             )
+            # Used when the paper account is reset, so its trades go too. Live ones stay.
+            conn.execute("DELETE FROM trade_scores WHERE bot_id = ? AND mode = 'paper'", (bot_id,))
             cur = conn.execute("DELETE FROM agent_runs WHERE bot_id = ?", (bot_id,))
             return int(cur.rowcount)
 

@@ -446,6 +446,7 @@
               <div class="form-text mb-2" data-i18n="bot.providerHint">Only providers set up on the main Connections page are listed.</div>
               <select id="model" class="form-select form-select-sm" onchange="updateModelBillingWarning()" aria-label="Model"></select>
               <div class="form-text" data-i18n="bot.modelHint">IDE models (Auto, Composer, Cursor Grok) use included Cursor plan usage. API models bill at the provider's rate.</div>
+              <div id="model-list-error" class="form-text text-warning d-none" role="status"></div>
               <div id="model-subscription-warning" class="form-text text-warning d-none" data-i18n="bot.modelSubscriptionWarning">
                 This model uses included Cursor/IDE usage, not third-party API rates.
               </div>
@@ -490,6 +491,11 @@
             <div class="rh-card-head" data-i18n="bot.limitsTitle">Risk Limits</div>
             <div class="rh-card-pad">
               <div class="row g-3">
+                <div class="col-12">
+                  <label class="form-label" for="allocated-capital" data-i18n="limits.allocatedCapital">Budget For This Bot ($)</label>
+                  <input id="allocated-capital" type="number" min="1" step="any" class="form-control form-control-sm" />
+                  <div class="form-text" data-i18n="limits.allocatedCapitalHint">All bots share one Robinhood account. This bot cannot have more than this invested. Leave blank for no budget.</div>
+                </div>
                 <div class="col-md-6">
                   <label class="form-label" data-i18n="bot.maxOrderPer">Max $ Per Order</label>
                   <input id="max-order" type="number" class="form-control form-control-sm" />
@@ -506,7 +512,42 @@
                   <label class="form-label" data-i18n="limits.minTimeBetweenOrders">Min Time Between Orders</label>
                   <input id="min-gap" type="number" class="form-control form-control-sm" />
                 </div>
+                <div class="col-12" id="off-hours-block">
+                  <div class="form-check mb-2">
+                    <input id="off-hours-exits" type="checkbox" class="form-check-input" />
+                    <label class="form-check-label" for="off-hours-exits" data-i18n="limits.offHoursExits">Sell outside regular hours</label>
+                    <div class="form-text" data-i18n="limits.offHoursHint">Simulation only. Sells whole shares overnight and in extended hours, Sunday evening to Friday evening. Fractions wait for the open. Keep these in line with your strategy.</div>
+                  </div>
+                  <div class="row g-3">
+                    <div class="col-md-6">
+                      <label class="form-label" for="off-hours-stop" data-i18n="limits.offHoursStop">Sell at a loss of (%)</label>
+                      <input id="off-hours-stop" type="number" min="0.1" step="0.1" class="form-control form-control-sm" />
+                    </div>
+                    <div class="col-md-6">
+                      <label class="form-label" for="off-hours-take" data-i18n="limits.offHoursTake">Sell at a gain of (%)</label>
+                      <input id="off-hours-take" type="number" min="0.1" step="0.1" class="form-control form-control-sm" />
+                    </div>
+                  </div>
+                </div>
               </div>
+            </div>
+          </div>
+
+          <div class="rh-card">
+            <div class="rh-card-head" data-i18n="advisor.title">Second Opinion</div>
+            <div class="rh-card-pad">
+              <div class="form-check mb-2">
+                <input id="daily-brief" type="checkbox" class="form-check-input" />
+                <label class="form-check-label" for="daily-brief" data-i18n="advisor.brief">Daily brief before the open</label>
+                <div class="form-text" data-i18n="advisor.briefHint">One model call each trading day. The bot will not open positions in symbols it marks avoid.</div>
+              </div>
+              <div class="form-check mb-3">
+                <input id="trade-review" type="checkbox" class="form-check-input" />
+                <label class="form-check-label" for="trade-review" data-i18n="advisor.review">Review each buy</label>
+                <div class="form-text" data-i18n="advisor.reviewHint">One model call per buy. It records its opinion on the scorecard and does not block the trade.</div>
+              </div>
+              <label class="form-label" for="advisor-model" data-i18n="advisor.model">Model</label>
+              <select id="advisor-model" class="form-select form-select-sm"></select>
             </div>
           </div>
 
@@ -582,6 +623,6 @@
   <script src="/static/i18n.js?v=20261005h"></script>
   <script src="/static/app.js?v=20261005h"></script>
   <script src="/static/footer.js?v=20261006b"></script>
-  <script src="/static/bot-dashboard.js?v=20261018f"></script>
+  <script src="/static/bot-dashboard.js?v=20261223b"></script>
 </body>
 </html>

@@ -55,6 +55,9 @@ function toggleSimConfigFields() {
 }
 
 function toggleAssetClassFields() {
+  document
+    .getElementById("off-hours-block")
+    ?.classList.toggle("d-none", (document.getElementById("asset-class")?.value || "equity") !== "equity");
   const cls = document.getElementById("asset-class")?.value || "equity";
   document.getElementById("options-block")?.classList.toggle("d-none", cls !== "option");
   document.getElementById("crypto-block")?.classList.toggle("d-none", cls !== "crypto");
@@ -866,6 +869,10 @@ async function refresh() {
 function renderOverviewLimitChips(limits) {
   if (!limits || typeof limits !== "object") return "";
   const chips = [
+    [
+      t("limits.budget"),
+      limits.allocated_capital_usd != null ? formatMoney(limits.allocated_capital_usd) : t("limits.noBudget"),
+    ],
     [t("limits.maxOrder"), formatMoney(limits.max_order_notional_usd)],
     [t("limits.maxDailyLoss"), formatMoney(limits.max_daily_loss_usd)],
     [t("limits.maxOpenPositions"), limits.max_open_positions != null ? String(limits.max_open_positions) : t("common.emDash")],
@@ -1147,6 +1154,13 @@ function fillModelSelect(data, selectedId) {
   updateModelBillingWarning();
 }
 
+function showModelListError(message) {
+  const el = document.getElementById("model-list-error");
+  if (!el) return;
+  el.textContent = message ? t("bot.modelListFallback", { message }) : "";
+  el.classList.toggle("d-none", !message);
+}
+
 async function loadCursorApiModels(selectedId) {
   const select = document.getElementById("model");
   if (!select) return;
@@ -1155,9 +1169,26 @@ async function loadCursorApiModels(selectedId) {
       cursorModelCatalog = await api("/api/settings/cursor/models");
     }
     fillModelSelect(cursorModelCatalog, selectedId);
+    showModelListError(cursorModelCatalog.ok === false ? cursorModelCatalog.error : "");
   } catch {
     fillModelSelect({ groups: [], models: [], default: selectedId }, selectedId);
   }
+}
+
+async function loadAdvisorModels(selectedId) {
+  const select = document.getElementById("advisor-model");
+  if (!select) return;
+  try {
+    cursorModelCatalog = cursorModelCatalog || (await api("/api/settings/cursor/models"));
+  } catch {
+    // The saved model is still listed below.
+  }
+  const entries = (cursorModelCatalog?.groups || []).flatMap((group) => group.models || []);
+  if (selectedId && !entries.some((entry) => entry.id === selectedId)) {
+    entries.unshift({ id: selectedId, label: selectedId });
+  }
+  select.replaceChildren(...entries.map((entry) => new Option(entry.label || entry.id, entry.id)));
+  if (selectedId) select.value = selectedId;
 }
 
 let providerCatalog = null;
@@ -1218,6 +1249,7 @@ async function onProviderChange() {
   const provider = document.getElementById("provider")?.value || "cursor";
   const hint = document.getElementById("model")?.nextElementSibling;
   if (hint) hint.classList.toggle("d-none", provider !== "cursor");
+  showModelListError("");
   if (provider === "cursor") await loadCursorApiModels(savedCursorModel);
   else fillDirectModels(provider, providerCatalog?.providers?.[provider]?.default || "");
 }
@@ -1227,6 +1259,10 @@ async function loadBotConfig() {
   document.getElementById("bot-name").value = s.name || "";
   document.getElementById("strategy").value = s.strategy;
   const l = s.limits;
+  setValue("allocated-capital", l.allocated_capital_usd);
+  setChecked("off-hours-exits", !!l.off_hours_exits);
+  setValue("off-hours-stop", l.off_hours_stop_loss_pct ?? 5);
+  setValue("off-hours-take", l.off_hours_take_profit_pct ?? 5);
   document.getElementById("max-order").value = l.max_order_notional_usd;
   document.getElementById("max-loss").value = l.max_daily_loss_usd;
   document.getElementById("max-positions").value = l.max_open_positions;
@@ -1237,6 +1273,9 @@ async function loadBotConfig() {
   document.getElementById("interval").value = a.cycle_interval_seconds;
   await loadProviderChoices(a);
   document.getElementById("auto-start").checked = a.auto_start_scheduler;
+  setChecked("daily-brief", !!a.daily_brief);
+  setChecked("trade-review", !!a.trade_review);
+  await loadAdvisorModels(a.advisor_model);
   const simEl = document.getElementById("simulation-mode");
   if (simEl) simEl.checked = !!a.simulation_mode;
   const simIncludeLive = document.getElementById("sim-include-live");
@@ -1446,6 +1485,10 @@ async function saveBotConfig() {
     .map((x) => x.trim())
     .filter(Boolean);
   const limitsPayload = {
+      allocated_capital_usd: parseOptionalMoney(document.getElementById("allocated-capital")?.value),
+      off_hours_exits: document.getElementById("off-hours-exits")?.checked ?? false,
+      off_hours_stop_loss_pct: +(document.getElementById("off-hours-stop")?.value || 5),
+      off_hours_take_profit_pct: +(document.getElementById("off-hours-take")?.value || 5),
       max_order_notional_usd: +document.getElementById("max-order").value,
       max_daily_loss_usd: +document.getElementById("max-loss").value,
       allowed_symbols: syms,
@@ -1482,6 +1525,9 @@ async function saveBotConfig() {
     provider_model: provider === "cursor" ? "" : modelValue,
     auto_start_scheduler: document.getElementById("auto-start").checked,
     scheduler_enabled: true,
+      daily_brief: document.getElementById("daily-brief")?.checked ?? false,
+      trade_review: document.getElementById("trade-review")?.checked ?? false,
+      advisor_model: document.getElementById("advisor-model")?.value || "claude-opus-5-6",
       simulation_mode: document.getElementById("simulation-mode")?.checked ?? false,
       simulated_cash_starting_value: simCash,
       simulation_include_live_portfolio:

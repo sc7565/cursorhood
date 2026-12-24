@@ -232,7 +232,7 @@ class MCPClient:
             if symbols:
                 quotes = await self.call_tool("get_equity_quotes", {"symbols": symbols})
                 if quotes.get("ok"):
-                    snapshot["quotes"] = _compact_mcp_result(extract_mcp_data(quotes))
+                    snapshot["quotes"] = _slim_equity_quotes(extract_mcp_data(quotes))
                 from src.trading.historical_bars import fetch_daily_bars, fetch_hourly_bars
 
                 snapshot["historical_bars_1h"] = await fetch_hourly_bars(symbols)
@@ -290,10 +290,31 @@ class MCPClient:
             snapshot["earnings_calendar"] = _compact_mcp_result(calendar, max_len=2000)
 
 
+_QUOTE_FIELDS = ("symbol", "last_trade_price", "previous_close", "adjusted_previous_close")
+
+
+def _slim_equity_quotes(raw: Any) -> Any:
+    """Keep only the quote fields the bot reads. Full quotes for about ten or more
+    symbols pass the size limit below, and cutting them mid-JSON loses every price."""
+    data = raw.get("data") if isinstance(raw, dict) else None
+    results = data.get("results") if isinstance(data, dict) else None
+    if not isinstance(results, list):
+        return _compact_mcp_result(raw)
+    slim = []
+    for row in results:
+        quote = row.get("quote") if isinstance(row, dict) else None
+        if isinstance(quote, dict):
+            slim.append({"quote": {k: quote[k] for k in _QUOTE_FIELDS if quote.get(k) is not None}})
+    return {"data": {"results": slim}}
+
+
 def _compact_mcp_result(raw: Any, *, max_len: int = 6000) -> Any:
     """Keep prompt context readable and bounded."""
     if raw is None:
         return None
+    if isinstance(raw, dict) and "guide" in raw:
+        # Presentation advice for chat clients. It only uses up the size limit.
+        raw = {k: v for k, v in raw.items() if k != "guide"}
     if isinstance(raw, (dict, list)):
         text = json.dumps(raw, separators=(",", ":"))
     else:

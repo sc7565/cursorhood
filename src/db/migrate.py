@@ -220,3 +220,10 @@ def migrate_run_provider_column(conn: sqlite3.Connection) -> None:
         """,
         (RUN_PROVIDER_MIGRATION_KEY, _utc_now()),
     )
+
+
+def migrate_trade_review_columns(conn: sqlite3.Connection) -> None:
+    cols = _table_columns(conn, "trade_scores")
+    for name in ("review_verdict", "review_text", "review_model"):
+        if name not in cols:
+            conn.execute(f"ALTER TABLE trade_scores ADD COLUMN {name} TEXT")

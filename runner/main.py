@@ -55,7 +55,14 @@ async def run_server(host: str, port: int) -> None:
         server.should_exit = True
 
     set_shutdown_callback(_shutdown)
-    await server.serve()
+    from runner import background
+
+    tasks = background.start()
+    try:
+        await server.serve()
+    finally:
+        for task in tasks:
+            task.cancel()
 
 
 def main() -> None:

@@ -2,24 +2,11 @@
 
 from __future__ import annotations
 
-import importlib.util
 import json
-from functools import lru_cache
 from typing import Any
 
-from src.paths import PROJECT_ROOT
-from src.trading.mcp_tools import is_order_write_tool
-
-
-@lru_cache(maxsize=1)
-def _hook():
-    path = PROJECT_ROOT / ".cursor" / "hooks" / "check_trade.py"
-    spec = importlib.util.spec_from_file_location("cursorhood_check_trade", path)
-    if spec is None or spec.loader is None:
-        raise RuntimeError("Risk hook is missing")
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
-    return module
+from src.trading.allocation import _rules, check_live_order, check_paper_order, record_order_sent
+from src.trading.mcp_tools import is_order_write_tool, is_place_order_tool
 
 
 def tool_definitions(asset_class: str) -> list[dict[str, Any]]:
@@ -151,11 +138,30 @@ async def execute_tool(
         return "logged"
     _emit_tool_event(run_id, "tool_call", {"name": name, "input": args})
     if is_order_write_tool(name):
-        decision = _hook().evaluate_trade(name, args)
-        if decision.permission == "deny":
-            return f"Denied: {decision.message}"
-        if decision.permission != "allow":
-            return decision.message
+        from src.db.store import Store
+        from src.simulation.ledger import is_simulation_mode
+
+        run = Store().get_run(run_id)
+        if not run:
+            return "Denied: the bot placing this order could not be identified."
+        bot_id = str(run["bot_id"])
+        if is_simulation_mode(bot_id):
+            refusal, args = await check_paper_order(
+                name, args, client=MCPClient(token=token), bot_id=bot_id, run_id=run_id
+            )
+            if refusal:
+                return f"Denied: {refusal}"
+            decision = _rules().evaluate_trade(name, args, bot_id=bot_id, run_id=run_id)
+            return f"Denied: {decision.message}" if decision.permission == "deny" else decision.message
+        if not token:
+            return "Robinhood is not connected."
+        refusal = await check_live_order(
+            name, args, client=MCPClient(token=token), bot_id=bot_id, run_id=run_id
+        )
+        if refusal:
+            return f"Denied: {refusal}"
+        if is_place_order_tool(name):
+            record_order_sent(run_id, name, args)
     if not token:
         return "Robinhood is not connected."
     result = await MCPClient(token=token).call_tool(name, args)

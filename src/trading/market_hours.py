@@ -6,6 +6,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 MARKET_OPEN = time(9, 30)
 MARKET_CLOSE = time(16, 0)
+EARLY_CLOSE = time(13, 0)
 
 
 @lru_cache(maxsize=1)
@@ -25,11 +26,75 @@ def to_et(dt: datetime) -> datetime:
         return dt.replace(tzinfo=et)
     return dt.astimezone(et)
 
+
+def _nth_weekday(year: int, month: int, weekday: int, n: int) -> date:
+    first = date(year, month, 1)
+    return first + timedelta(days=(weekday - first.weekday()) % 7 + 7 * (n - 1))
+
+
+def _easter(year: int) -> date:
+    """Gregorian Easter Sunday (anonymous algorithm)."""
+    a, b, c = year % 19, year // 100, year % 100
+    d, e = b // 4, b % 4
+    g = (8 * b + 13) // 25
+    h = (19 * a + b - d - g + 15) % 30
+    i, k = c // 4, c % 4
+    m = (32 + 2 * e + 2 * i - h - k) % 7
+    n = (a + 11 * h + 22 * m) // 451
+    month, day = divmod(h + m - 7 * n + 114, 31)
+    return date(year, month, day + 1)
+
+
+@lru_cache(maxsize=8)
+def market_holidays(year: int) -> frozenset[date]:
+    """Full-day NYSE closures from the exchange's standing rules.
+
+    One-off closures, such as a national day of mourning, are not known here.
+    """
+
+    def observed(day: date) -> date:
+        if day.weekday() == 5:
+            return day - timedelta(days=1)
+        return day + timedelta(days=1) if day.weekday() == 6 else day
+
+    last_monday_may = date(year, 5, 31)
+    last_monday_may -= timedelta(days=last_monday_may.weekday())
+    days = {
+        _nth_weekday(year, 1, 0, 3),  # Martin Luther King Jr. Day
+        _nth_weekday(year, 2, 0, 3),  # Presidents' Day
+        _easter(year) - timedelta(days=2),  # Good Friday
+        last_monday_may,  # Memorial Day
+        observed(date(year, 6, 19)),
+        observed(date(year, 7, 4)),
+        _nth_weekday(year, 9, 0, 1),  # Labor Day
+        _nth_weekday(year, 11, 3, 4),  # Thanksgiving
+        observed(date(year, 12, 25)),
+    }
+    # A Saturday New Year's Day is not moved back into the old year.
+    if date(year, 1, 1).weekday() != 5:
+        days.add(observed(date(year, 1, 1)))
+    return frozenset(days)
+
+
+def is_trading_day(day: date) -> bool:
+    return day.weekday() < 5 and day not in market_holidays(day.year)
+
+
+def market_close_on(day: date) -> time:
+    """Regular close: 13:00 ET on July 3, the day after Thanksgiving and December 24."""
+    after_thanksgiving = _nth_weekday(day.year, 11, 3, 4) + timedelta(days=1)
+    if (day.month, day.day) in ((7, 3), (12, 24)) or day == after_thanksgiving:
+        return EARLY_CLOSE
+    return MARKET_CLOSE
+
+
+def session_close(day: date) -> datetime:
+    return datetime.combine(day, market_close_on(day), tzinfo=get_et_tz())
+
+
 def is_market_hours(dt: datetime | None = None) -> bool:
     dt = to_et(dt or datetime.now(get_et_tz()))
-    if dt.weekday() >= 5:
-        return False
-    return MARKET_OPEN <= dt.time() <= MARKET_CLOSE
+    return is_trading_day(dt.date()) and MARKET_OPEN <= dt.time() < market_close_on(dt.date())
 
 
 def next_market_open(after: datetime | None = None) -> datetime:
@@ -40,7 +105,7 @@ def next_market_open(after: datetime | None = None) -> datetime:
 
     day: date = after.date()
     for _ in range(366):
-        if day.weekday() < 5:
+        if is_trading_day(day):
             open_dt = datetime.combine(day, MARKET_OPEN, tzinfo=get_et_tz())
             if open_dt > after:
                 return open_dt
@@ -65,7 +130,7 @@ def seconds_until_next_wake(
     if not is_market_hours(now_et):
         nmo = next_market_open(now_et)
         return max(1.0, (nmo - now_et).total_seconds())
-    close_today = datetime.combine(now_et.date(), MARKET_CLOSE, tzinfo=get_et_tz())
+    close_today = session_close(now_et.date())
     until_close = (close_today - now_et).total_seconds()
     return min(float(interval), max(1.0, until_close))
 

@@ -9,7 +9,7 @@ can show where each symbol's data came from.
 from __future__ import annotations
 
 import logging
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from src.http_client import async_client
@@ -191,6 +191,52 @@ async def _daily_for_symbol(
         return entry
 
     return yahoo
+
+
+def _bar_start(bar: dict[str, Any]) -> datetime | None:
+    try:
+        start = datetime.fromisoformat(str(bar.get("time") or "").replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return start if start.tzinfo else start.replace(tzinfo=timezone.utc)
+
+
+def is_placeholder(bar: dict[str, Any]) -> bool:
+    """A flat bar with no volume. Robinhood returns one, at the previous close, for a
+    session whose daily bar is not ready yet."""
+    prices = {bar.get(k) for k in ("open", "high", "low", "close")}
+    return not bar.get("volume") and len(prices) == 1
+
+
+def completed_bars(
+    bars: list[dict[str, Any]],
+    *,
+    daily: bool = False,
+    around_the_clock: bool = False,
+    now: datetime | None = None,
+) -> list[dict[str, Any]]:
+    """Bars whose period is over. A forming bar can still change direction."""
+    from src.trading.market_hours import session_close, to_et
+
+    now = now or datetime.now(timezone.utc)
+    done: list[dict[str, Any]] = []
+    for bar in bars:
+        start = _bar_start(bar) if isinstance(bar, dict) else None
+        if start is None or is_placeholder(bar):
+            continue
+        if daily:
+            # Daily bars are stamped with their session's date.
+            end = start + timedelta(days=1) if around_the_clock else session_close(start.date())
+        else:
+            end = start + timedelta(hours=1)
+            if not around_the_clock:
+                # The last bar of a session is cut short by the close.
+                close = session_close(to_et(start).date())
+                if start < close:
+                    end = min(end, close)
+        if end <= now:
+            done.append(bar)
+    return done
 
 
 def _closes(entry: dict[str, Any]) -> list[float]:

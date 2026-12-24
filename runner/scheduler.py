@@ -218,6 +218,15 @@ class Scheduler:
             clear_cycle_context(self.bot_id)
             self._running_cycle = False
             self._update_next_scheduled_run()
+        from src.stats.scorecard import update_scorecard
+
+        await update_scorecard(self.bot_id)
+        try:
+            from runner.advisor import review_new_trades
+
+            await review_new_trades(self.bot_id)
+        except Exception as exc:
+            logger.warning("Trade review failed for bot %s: %s", self.bot_id, exc)
 
     async def run_once(self, trigger: str = "manual") -> int:
         """Run a cycle to completion. Used by the scheduled loop."""

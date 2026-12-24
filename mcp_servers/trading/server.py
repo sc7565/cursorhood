@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import sys
@@ -15,7 +16,13 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from src.setup.mcp_client import MCPClient
-from src.trading.mcp_tools import compact_watchlists_for_prompt, tool_allowed_for_categories
+from src.trading.allocation import check_live_order, check_paper_order, record_order_sent
+from src.trading.mcp_tools import (
+    compact_watchlists_for_prompt,
+    is_order_write_tool,
+    is_place_order_tool,
+    tool_allowed_for_categories,
+)
 from src.trading.trade_history import extract_mcp_data
 
 
@@ -165,6 +172,8 @@ def _compact_tool_result(name: str, result: dict[str, Any]) -> dict[str, Any]:
 
 
 server = Server("robinhood-trading")
+# One order at a time, so parallel calls cannot both pass on the same free budget.
+_order_lock = asyncio.Lock()
 _tool_cache: list[types.Tool] | None = None
 
 
@@ -189,6 +198,13 @@ def _proxy_run_id() -> int | None:
         return int(raw) if raw else None
     except (TypeError, ValueError):
         return None
+
+
+def _paper_mode() -> bool:
+    """Not caught on purpose: if the mode cannot be read, no order may be placed."""
+    from src.simulation.ledger import is_simulation_mode
+
+    return is_simulation_mode(_proxy_bot_id())
 
 
 def _snapshot_quotes(run_id: int | None) -> Any:
@@ -280,6 +296,7 @@ def _simulate_tool(name: str, args: dict[str, Any]) -> dict[str, Any] | types.Ca
         ),
         limit_price=_to_float(args.get("limit_price") or args.get("price")),
         stop_price=_to_float(args.get("stop_price")),
+        reference_price=_to_float(args.get("reference_price")),
         meta=meta,
         intent_key=f"proxy:{run_id}:{symbol}:{side}:{name}",
         run_id=run_id,
@@ -315,11 +332,38 @@ async def call_tool(name: str, arguments: dict[str, Any] | None) -> dict[str, An
     if not token:
         raise ValueError("ROBINHOOD_MCP_TOKEN not set for robinhood-trading proxy")
     args = arguments or {}
+    client = MCPClient(token=token)
+    if is_order_write_tool(name) and _paper_mode():
+        async with _order_lock:
+            refusal, args = await check_paper_order(
+                name, args, client=client, bot_id=_proxy_bot_id(), run_id=_proxy_run_id()
+            )
+            if refusal:
+                return types.CallToolResult(
+                    content=[types.TextContent(type="text", text=f"Denied: {refusal}")],
+                    isError=True,
+                )
+            simulated = _simulate_tool(name, args)
+        if simulated is not None:
+            return simulated
+        raise ValueError("Paper order could not be processed; nothing was sent to Robinhood.")
     simulated = _simulate_tool(name, args)
     if simulated is not None:
         return simulated
-    client = MCPClient(token=token)
-    result = await client.call_tool(name, args)
+    if is_order_write_tool(name):
+        async with _order_lock:
+            bot_id, run_id = _proxy_bot_id(), _proxy_run_id()
+            refusal = await check_live_order(name, args, client=client, bot_id=bot_id, run_id=run_id)
+            if refusal:
+                return types.CallToolResult(
+                    content=[types.TextContent(type="text", text=f"Denied: {refusal}")],
+                    isError=True,
+                )
+            if is_place_order_tool(name):
+                record_order_sent(run_id, name, args)
+            result = await client.call_tool(name, args)
+    else:
+        result = await client.call_tool(name, args)
     parsed = extract_mcp_data(result)
     normalized = _normalize_tool_result(parsed)
     if isinstance(normalized, types.CallToolResult):
@@ -333,6 +377,4 @@ async def _main() -> None:
 
 
 if __name__ == "__main__":
-    import asyncio
-
     asyncio.run(_main())

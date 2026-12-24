@@ -301,6 +301,25 @@ class PaperBroker:
             if is_new and open_count >= int(limits.max_open_positions):
                 return f"Max open positions ({limits.max_open_positions}) reached in paper account"
 
+            budget = getattr(limits, "allocated_capital_usd", None)
+            if budget is not None:
+                used = sum(pos.cost_basis(p) for p in self.ledger.get("positions", {}).values())
+                for order in self.open_orders():
+                    if str(order.get("side")).startswith("buy"):
+                        left = float(order.get("qty") or 0) - float(order.get("filled_qty") or 0)
+                        rest_price = order.get("limit_price") or order.get("stop_price") or 0
+                        used += left * float(rest_price) * pos.multiplier_for(str(order.get("asset_class")))
+                cost = (
+                    intent.qty * price * pos.multiplier_for(intent.asset_class)
+                    if intent.qty is not None
+                    else float(intent.notional or 0)
+                )
+                if used + cost > float(budget) + 0.005:
+                    return (
+                        f"Over budget: allocated ${float(budget):,.2f}, ${used:,.2f} in use, "
+                        f"order needs ${cost:,.2f}"
+                    )
+
         daily = accounting.realized_pnl_today(self.ledger)
         max_loss = float(limits.max_daily_loss_usd or 0)
         if max_loss and daily <= -max_loss:

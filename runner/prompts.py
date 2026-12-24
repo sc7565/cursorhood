@@ -98,7 +98,11 @@ def requested_indicators(strategy: str) -> set[str]:
 def _technicals_for_prompt(
     bars_payload: dict[str, Any] | None,
     wanted: set[str] | None = None,
+    around_the_clock: bool = False,
 ) -> dict[str, Any]:
+    """Direction comes from the last finished hour, not the one still forming."""
+    from src.trading.historical_bars import completed_bars
+
     if not isinstance(bars_payload, dict):
         return {}
     out: dict[str, Any] = {}
@@ -108,17 +112,20 @@ def _technicals_for_prompt(
         if entry.get("error"):
             out[str(symbol).upper()] = {"error": entry["error"]}
             continue
-        bars = entry.get("bars") or []
+        bars = completed_bars(entry.get("bars") or [], around_the_clock=around_the_clock)
         last_bar = bars[-1] if bars else {}
         last_1h = last_bar.get("close")
         open_1h = last_bar.get("open")
         sma_20 = entry.get("sma_20")
         row: dict[str, Any] = {}
+        if last_bar.get("time"):
+            row["bar_start"] = last_bar["time"]
         if open_1h is not None:
             row["open_1h"] = open_1h
         if last_1h is not None:
             row["last_1h"] = last_1h
         if open_1h is not None and last_1h is not None:
+            row["up_candle_1h"] = float(last_1h) > float(open_1h)
             row["down_candle_1h"] = float(last_1h) < float(open_1h)
         if sma_20 is not None:
             row["sma_20_1h"] = sma_20
@@ -133,7 +140,13 @@ def _technicals_for_prompt(
     return out
 
 
-def _daily_technicals_for_prompt(bars_payload: dict[str, Any] | None) -> dict[str, Any]:
+def _daily_technicals_for_prompt(
+    bars_payload: dict[str, Any] | None,
+    around_the_clock: bool = False,
+) -> dict[str, Any]:
+    """The last finished session. Today's move is `day_change_pct` in quotes."""
+    from src.trading.historical_bars import completed_bars
+
     if not isinstance(bars_payload, dict):
         return {}
     out: dict[str, Any] = {}
@@ -143,11 +156,13 @@ def _daily_technicals_for_prompt(bars_payload: dict[str, Any] | None) -> dict[st
         if entry.get("error"):
             out[str(symbol).upper()] = {"error": entry["error"]}
             continue
-        bars = entry.get("bars") or []
+        bars = completed_bars(entry.get("bars") or [], daily=True, around_the_clock=around_the_clock)
         last_bar = bars[-1] if bars else {}
         open_1d = last_bar.get("open")
         close_1d = last_bar.get("close")
         row: dict[str, Any] = {}
+        if last_bar.get("time"):
+            row["date"] = str(last_bar["time"])[:10]
         if open_1d is not None:
             row["open_1d"] = open_1d
         if close_1d is not None:
@@ -199,6 +214,7 @@ def _minimal_decision_context(
     allowed_symbols: list[str] | None = None,
     indicators: set[str] | None = None,
     profile: str = "minimal",
+    around_the_clock: bool = False,
 ) -> dict[str, Any]:
     from src.stats.portfolio import _portfolio_fields, _quote_prices
 
@@ -227,11 +243,11 @@ def _minimal_decision_context(
         if quote_out:
             context["quotes"] = quote_out
 
-    technicals = _technicals_for_prompt(snapshot.get("historical_bars_1h"), indicators)
+    technicals = _technicals_for_prompt(snapshot.get("historical_bars_1h"), indicators, around_the_clock)
     if technicals:
         context["technicals_1h"] = technicals
 
-    daily_technicals = _daily_technicals_for_prompt(snapshot.get("historical_bars_1d"))
+    daily_technicals = _daily_technicals_for_prompt(snapshot.get("historical_bars_1d"), around_the_clock)
     if daily_technicals:
         context["technicals_1d"] = daily_technicals
 
@@ -331,7 +347,21 @@ def build_cycle_prompt(
             allowed_symbols=resolved_symbols or limits.allowed_symbols,
             indicators=requested_indicators(strategy),
             profile=app.context_profile,
+            around_the_clock=limits.asset_class == "crypto",
         )
+        from src.trading.allocation import budget_from_snapshot
+
+        budget = budget_from_snapshot(trading_snapshot, limits)
+        if budget:
+            context["budget"] = {
+                **budget,
+                "note": "The account is shared with other bots. Size from budget, not portfolio or cash.",
+            }
+        from runner.advisor import brief_for_prompt
+
+        brief = brief_for_prompt(bot_id)
+        if brief:
+            context["brief"] = brief
         if context:
             parts.extend(["", "## Context", _json_compact(context)])
 

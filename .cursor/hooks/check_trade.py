@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import sys
+from contextvars import ContextVar
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -14,7 +15,14 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 
+# Set when the caller knows which bot is trading. Without it, the latest running
+# cycle is used, which is ambiguous while several bots run at once.
+_CALLER: ContextVar[tuple[str | None, int | None]] = ContextVar("caller", default=(None, None))
+
+
 def active_bot_id() -> str:
+    if _CALLER.get()[0]:
+        return str(_CALLER.get()[0])
     from src.db.migrate import DEFAULT_BOT_ID
     from src.db.store import Store
 
@@ -23,6 +31,8 @@ def active_bot_id() -> str:
 
 
 def active_run_id() -> int | None:
+    if _CALLER.get()[0]:
+        return _CALLER.get()[1]
     from src.db.store import Store
 
     active = Store().get_active_run()
@@ -140,6 +150,7 @@ def simulate_order(tool_name: str, args: dict, asset_class: str, limits: dict) -
             ),
             limit_price=_optional_float(args.get("limit_price") or args.get("price")),
             stop_price=_optional_float(args.get("stop_price")),
+            reference_price=_optional_float(args.get("reference_price")),
             meta=meta,
             intent_key=f"hook:{run_id}:{symbol}:{side}:{tool_name}",
             run_id=run_id,
@@ -199,17 +210,50 @@ def configured_asset_class(limits: dict) -> str:
     return "equity"
 
 
+def equity_notional(args: dict) -> float | None:
+    """Dollar size of an equity order, or None when it has no usable price."""
+    dollars = _optional_float(args.get("dollar_amount") or args.get("notional") or args.get("amount"))
+    if dollars is not None:
+        return dollars
+    qty = _optional_float(args.get("quantity"))
+    prices = [
+        _optional_float(args.get(key))
+        for key in (
+            "limit_price",
+            "stop_price",
+            "take_profit_limit_price",
+            "stop_loss_stop_price",
+            "reference_price",
+        )
+    ]
+    prices = [p for p in prices if p]
+    if qty is None or not prices:
+        return None
+    return abs(qty) * max(prices)
+
+
+def option_notional(args: dict) -> float | None:
+    from src.trading.options import option_order_notional
+
+    return option_order_notional(args)
+
+
 def check_equity(args: dict, limits: dict) -> None:
     if limits.get("market_hours_only") and not is_market_hours():
-        deny("Market hours only — trading blocked outside 9:30–16:00 ET weekdays.")
+        deny("Market hours only — the regular US session is closed.")
 
     symbol = order_symbol(args, "equity")
     allowed = [s.upper() for s in limits.get("allowed_symbols") or []]
     if allowed and symbol and symbol not in allowed:
         deny(f"Symbol {symbol} not in allowed list: {', '.join(allowed)}")
 
-    notional = _float(args.get("notional") or args.get("amount") or args.get("quantity"))
+    # The cap limits new risk. An exit must never be blocked for being too large.
+    if str(args.get("side") or "buy").lower() == "sell":
+        return
     max_order = _float(limits.get("max_order_notional_usd"))
+    notional = equity_notional(args)
+    if max_order and notional is None:
+        deny("Order size in dollars is unknown. Use dollar_amount or a limit price.")
     if max_order and notional > max_order:
         deny(f"Order notional ${notional:.2f} exceeds max ${max_order:.2f}")
 
@@ -224,19 +268,32 @@ def check_option(args: dict, limits: dict, tool_name: str = "") -> None:
         deny("Exercising options is not permitted by this bot — close the contract instead.")
 
     if limits.get("market_hours_only") and not is_market_hours():
-        deny("Market hours only — options trading blocked outside 9:30–16:00 ET weekdays.")
+        deny("Market hours only — the regular US session is closed.")
 
-    symbol = order_symbol(args, "option")
+    from src.trading.options import (
+        days_to_expiry,
+        option_is_closing,
+        option_meta_from_args,
+        option_side_is_sell,
+        option_symbol_from_args,
+    )
+
+    # Entry rules must not trap the bot in a contract it needs to get out of.
+    if option_is_closing(args):
+        return
+
+    symbol = option_symbol_from_args(args)
     allowed = [s.upper() for s in limits.get("allowed_symbols") or []]
-    if allowed and symbol and symbol not in allowed:
+    if allowed and not symbol:
+        deny("The option's underlying could not be verified against the allowed list.")
+    if allowed and symbol not in allowed:
         deny(f"Underlying {symbol} not in allowed list: {', '.join(allowed)}")
-
-    from src.trading.options import days_to_expiry, option_order_notional, option_side_is_sell
 
     if not limits.get("allow_option_selling") and option_side_is_sell(args):
         deny("Selling options is disabled for this bot (limits.allow_option_selling = false).")
 
-    option_type = str(args.get("option_type") or args.get("type") or "").lower()
+    # `type` on a real order is the order type (limit, market), not call or put.
+    option_type = str(option_meta_from_args(args).get("type") or "")
     allowed_types = [str(t).lower() for t in limits.get("allowed_option_types") or []]
     if option_type and allowed_types and option_type not in allowed_types:
         deny(f"Option type {option_type} not allowed; permitted: {', '.join(allowed_types)}")
@@ -246,8 +303,10 @@ def check_option(args: dict, limits: dict, tool_name: str = "") -> None:
     if max_contracts and contracts > max_contracts:
         deny(f"{contracts:g} contracts exceeds max {max_contracts:g}")
 
-    notional = option_order_notional(args)
+    notional = option_notional(args)
     max_notional = _float(limits.get("max_option_notional_usd"))
+    if notional is None and max_notional:
+        deny("Option order cost is unknown. Use a limit order with a price.")
     if notional is not None and max_notional and notional > max_notional:
         deny(f"Option notional ${notional:.2f} exceeds max ${max_notional:.2f}")
 
@@ -284,10 +343,7 @@ def check_order_spacing(limits: dict) -> None:
     try:
         from src.db.store import Store
 
-        store = Store()
-        active = store.get_active_run()
-        bot_id = active.get("bot_id", "default") if active else None
-        last = store.get_last_order_time(bot_id=bot_id)
+        last = Store().get_last_order_time(bot_id=active_bot_id())
         min_gap = int(_float(limits.get("min_seconds_between_orders")))
         if last and min_gap:
             last_dt = datetime.fromisoformat(last.replace("Z", "+00:00"))
@@ -300,9 +356,28 @@ def check_order_spacing(limits: dict) -> None:
         pass
 
 
-def evaluate_trade(tool_name: str, args: dict | None = None) -> TradeDecision:
-    """Same rules as the Cursor hook. Does not exit the process."""
-    from src.trading.mcp_tools import asset_class_for_tool, is_order_write_tool
+def evaluate_trade(
+    tool_name: str,
+    args: dict | None = None,
+    *,
+    bot_id: str | None = None,
+    run_id: int | None = None,
+    rules_only: bool = False,
+) -> TradeDecision:
+    """Same rules as the Cursor hook. Does not exit the process.
+
+    `rules_only` applies the order rules without filling a paper order or checking
+    the gap between live orders. Paper trading uses it so both modes obey the same limits.
+    """
+    token = _CALLER.set((bot_id, run_id))
+    try:
+        return _evaluate_trade(tool_name, args, rules_only)
+    finally:
+        _CALLER.reset(token)
+
+
+def _evaluate_trade(tool_name: str, args: dict | None, rules_only: bool) -> TradeDecision:
+    from src.trading.mcp_tools import asset_class_for_tool, is_cancel_order_tool, is_order_write_tool
 
     try:
         if not is_order_write_tool(tool_name):
@@ -314,15 +389,18 @@ def evaluate_trade(tool_name: str, args: dict | None = None) -> TradeDecision:
         bot_class = configured_asset_class(limits)
         if asset_class != bot_class:
             deny(f"This bot trades {bot_class} only; {tool_name} is a {asset_class} order.")
-        if app.get("simulation_mode"):
+        if app.get("simulation_mode") and not rules_only:
             simulate_order(tool_name, payload, asset_class, limits)
+        if is_cancel_order_tool(tool_name) and "exercise" not in tool_name.lower():
+            allow()
         if asset_class == "option":
             check_option(payload, limits, tool_name)
         elif asset_class == "crypto":
             check_crypto(payload, limits)
         else:
             check_equity(payload, limits)
-        check_order_spacing(limits)
+        if not rules_only:
+            check_order_spacing(limits)
         allow()
     except TradeDecision as decision:
         return decision
