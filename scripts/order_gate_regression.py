@@ -241,6 +241,10 @@ async def main() -> int:
     check("early options can still be sold", await option(empty, side="sell", effect="close", price="0.20"), None)
     mh.before_buying_opens = lambda *a, **k: False
     check("buying starts on time", await stock(empty, dollar_amount="50"), None)
+    # Cleared, or the later checks would fail when run before 11:00.
+    for bot in ("gate-stock", "gate-option"):
+        own = SettingsService(bot)
+        own.write_limits(own.read_limits().model_copy(update={"no_buys_before_et": None}))
     mh.before_buying_opens, rules.is_market_hours = real_wait, real_hours
 
     breaks = {

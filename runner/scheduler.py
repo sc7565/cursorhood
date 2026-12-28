@@ -142,6 +142,14 @@ class Scheduler:
             opens=opening_time(limits.early_start_et, limits.asset_class),
         )
 
+    async def _sleep_until(self, wake_at: datetime) -> None:
+        """Wait by the clock. asyncio's timer stops while a Mac sleeps, so one long wait ends late."""
+        while not self._shutdown:
+            left = (wake_at - datetime.now(timezone.utc)).total_seconds()
+            if left <= 0:
+                return
+            await asyncio.sleep(min(left, 30.0))
+
     async def _loop(self) -> None:
         await asyncio.sleep(3)
         while not self._shutdown:
@@ -172,13 +180,9 @@ class Scheduler:
                 market_only,
                 opens=opens,
             )
-            if can_run:
-                self._next_scheduled_run_at = datetime.now(timezone.utc) + timedelta(
-                    seconds=sleep_seconds
-                )
-            else:
-                self._next_scheduled_run_at = None
-            await asyncio.sleep(sleep_seconds)
+            wake_at = datetime.now(timezone.utc) + timedelta(seconds=sleep_seconds)
+            self._next_scheduled_run_at = wake_at if can_run else None
+            await self._sleep_until(wake_at)
 
     def _reserve_cycle(self, trigger: str) -> tuple[int, bool]:
         """Claim this bot's single-cycle slot and create the run row.
