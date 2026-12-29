@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import sys
 from contextvars import ContextVar
 from datetime import datetime, timezone
@@ -177,9 +178,11 @@ def _optional_float(value):
     if value in (None, ""):
         return None
     try:
-        return float(value)
+        number = float(value)
     except (TypeError, ValueError):
         return None
+    # "nan" and "inf" would slip past every size limit.
+    return number if math.isfinite(number) else None
 
 
 def order_symbol(args: dict, asset_class: str) -> str:
@@ -214,21 +217,25 @@ def configured_asset_class(limits: dict) -> str:
 
 
 def equity_notional(args: dict) -> float | None:
-    """Dollar size of an equity order, or None when it has no usable price."""
-    dollars = _optional_float(args.get("dollar_amount") or args.get("notional") or args.get("amount"))
-    if dollars is not None:
+    """Dollar size of an equity order, or None when it has no usable price.
+
+    Only a price that bounds the fill counts. A market order has none of its own,
+    so it is sized from the quote the gate adds as `reference_price`.
+    """
+    dollars = _optional_float(args.get("dollar_amount"))
+    if dollars is not None and dollars > 0:
         return dollars
     qty = _optional_float(args.get("quantity"))
-    prices = [
-        _optional_float(args.get(key))
-        for key in (
-            "limit_price",
-            "stop_price",
-            "take_profit_limit_price",
-            "stop_loss_stop_price",
-            "reference_price",
-        )
-    ]
+    order_type = str(args.get("type") or "").lower()
+    if order_type in ("limit", "stop_limit"):
+        keys = ("limit_price",)
+    elif order_type == "stop_market":
+        keys = ("stop_price", "reference_price")
+    elif order_type:
+        keys = ("reference_price",)
+    else:  # advanced (two-legged) orders have no type
+        keys = ("take_profit_limit_price", "stop_loss_stop_price", "reference_price")
+    prices = [_optional_float(args.get(key)) for key in keys]
     prices = [p for p in prices if p]
     if qty is None or not prices:
         return None
@@ -262,6 +269,12 @@ def check_equity(args: dict, limits: dict) -> None:
     # The cap limits new risk. An exit must never be blocked for being too large.
     if str(args.get("side") or "buy").lower() == "sell":
         return
+    if args.get("notional") or args.get("amount"):
+        deny("Size a buy with quantity or dollar_amount only.")
+    if args.get("quantity") not in (None, "") and args.get("dollar_amount") not in (None, ""):
+        deny("Give quantity or dollar_amount, not both.")
+    if str(args.get("type") or "").lower() == "market" and (args.get("limit_price") or args.get("stop_price")):
+        deny("A market order takes no limit_price or stop_price. Remove it, or use type limit.")
     max_order = _float(limits.get("max_order_notional_usd"))
     notional = equity_notional(args)
     if max_order and notional is None:
@@ -278,6 +291,10 @@ def check_option(args: dict, limits: dict, tool_name: str = "") -> None:
         # Exercising converts a contract into 100 shares of stock; that is a much
         # larger position than the premium-based notional caps contemplate.
         deny("Exercising options is not permitted by this bot — close the contract instead.")
+
+    # A closing first leg must not carry other legs past the entry rules.
+    if isinstance(args.get("legs"), list) and len(args["legs"]) > 1:
+        deny("Only single-leg option orders are allowed.")
 
     if limits.get("market_hours_only") and not is_market_hours():
         deny("Market hours only — the regular US session is closed.")
@@ -347,6 +364,8 @@ def check_crypto(args: dict, limits: dict) -> None:
 
     notional = crypto_order_notional(args)
     max_notional = _float(limits.get("max_crypto_notional_usd"))
+    if notional is None and max_notional and str(args.get("side") or "buy").lower() != "sell":
+        deny("Order size in dollars is unknown. Use dollar_amount or a limit order.")
     if notional is not None and max_notional and notional > max_notional:
         deny(f"Crypto notional ${notional:.2f} exceeds max ${max_notional:.2f}")
 

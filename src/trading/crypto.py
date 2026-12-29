@@ -7,6 +7,7 @@ Crypto trades 24/7, so crypto-enabled bots are exempt from the equity
 from __future__ import annotations
 
 import logging
+import math
 from typing import Any
 
 from src.trading.trade_history import extract_mcp_data
@@ -85,9 +86,11 @@ def _to_float(value: Any) -> float | None:
     if value is None or value == "":
         return None
     try:
-        return float(value)
+        number = float(value)
     except (TypeError, ValueError):
         return None
+    # "nan" and "inf" would slip past every size limit.
+    return number if math.isfinite(number) else None
 
 
 def _rows(payload: Any, *keys: str) -> list[dict[str, Any]]:
@@ -181,13 +184,17 @@ def compact_currency_pairs(payload: Any, *, limit: int = 40) -> list[str]:
 
 
 def crypto_order_notional(args: dict[str, Any]) -> float | None:
-    """Notional for a place_crypto_order payload, from either amount or qty x price."""
-    for key in ("amount_usd", "notional", "dollar_amount", "amount"):
-        value = _to_float(args.get(key))
-        if value is not None:
-            return abs(value)
-    qty = _to_float(args.get("quantity") or args.get("qty"))
-    price = _to_float(args.get("price") or args.get("limit_price"))
+    """Notional for a place_crypto_order payload: dollar_amount, or quantity x limit price.
+
+    Market and stop orders have no price of their own, so a quantity alone is unknown.
+    """
+    value = _to_float(args.get("dollar_amount"))
+    if value is not None and value > 0:
+        return value
+    if str(args.get("type") or "").lower() not in ("limit", "stop_limit"):
+        return None
+    qty = _to_float(args.get("quantity"))
+    price = _to_float(args.get("limit_price"))
     if qty is not None and price is not None:
         return abs(qty * price)
     return None

@@ -8,6 +8,7 @@ within the prompt budget.
 from __future__ import annotations
 
 import logging
+import math
 from datetime import date, datetime
 from typing import Any
 
@@ -67,9 +68,11 @@ def _to_float(value: Any) -> float | None:
     if value is None or value == "":
         return None
     try:
-        return float(value)
+        number = float(value)
     except (TypeError, ValueError):
         return None
+    # "nan" and "inf" would slip past every size limit.
+    return number if math.isfinite(number) else None
 
 
 def _rows(payload: Any, *keys: str) -> list[dict[str, Any]]:
@@ -247,17 +250,22 @@ def first_option_leg(args: dict[str, Any]) -> dict[str, Any]:
     return {}
 
 
+def _order_fields(args: dict[str, Any]) -> tuple[dict[str, Any], bool]:
+    """(where the broker reads the contract, side and effect, whether that is a leg).
+
+    Once an order has `legs`, even an empty one, nothing outside them may stand in.
+    """
+    if args.get("legs") is None:
+        return args, False
+    return first_option_leg(args), True
+
+
 def option_id_from_args(args: dict[str, Any]) -> str:
-    leg = first_option_leg(args)
-    raw = (
-        args.get("option_id")
-        or args.get("instrument_id")
-        or leg.get("option_id")
-        or leg.get("instrument_id")
-        or leg.get("id")
-        or leg.get("option")
-        or ""
-    )
+    leg, has_legs = _order_fields(args)
+    if has_legs:
+        raw = leg.get("option_id") or leg.get("instrument_id") or leg.get("id") or leg.get("option") or ""
+    else:
+        raw = args.get("option_id") or args.get("instrument_id") or ""
     text = str(raw).strip()
     if "/" in text:
         text = text.rstrip("/").split("/")[-1]
@@ -279,14 +287,9 @@ def option_symbol_from_args(args: dict[str, Any]) -> str:
 
 
 def option_side_from_args(args: dict[str, Any]) -> str:
-    leg = first_option_leg(args)
-    return str(
-        args.get("side")
-        or args.get("direction")
-        or leg.get("side")
-        or leg.get("direction")
-        or "buy"
-    ).lower()
+    # With legs, only the leg says buy or sell. A top-level `direction` is debit or credit.
+    source, _ = _order_fields(args)
+    return str(source.get("side") or source.get("direction") or "buy").strip().lower()
 
 
 def option_meta_from_args(args: dict[str, Any]) -> dict[str, Any]:
@@ -330,9 +333,8 @@ def option_is_closing(args: dict[str, Any]) -> bool:
     """True when the order only reduces a position the account already holds."""
     if option_side_from_args(args) in ("sell_to_close", "buy_to_close"):
         return True
-    leg = first_option_leg(args)
-    effect = str(args.get("position_effect") or leg.get("position_effect") or "").lower()
-    return effect == "close"
+    source, _ = _order_fields(args)
+    return str(source.get("position_effect") or "").strip().lower() == "close"
 
 
 def option_is_opening(args: dict[str, Any]) -> bool:

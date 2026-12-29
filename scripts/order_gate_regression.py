@@ -165,6 +165,37 @@ async def main() -> int:
         "trades equity only",
     )
 
+    # --- what the model writes must not change how an order is judged
+    for extra in ({"limit_price": "0.01"}, {"stop_price": "0.01"}):
+        check(f"market buy with {next(iter(extra))}", await stock(empty, quantity="100", **extra), "takes no limit_price")
+    check("zero dollars beside a share count", await stock(empty, quantity="100", dollar_amount=0), "not both")
+    check("a size that is not a number", await stock(empty, dollar_amount="nan"), "unknown")
+    hollow = {"legs": [{}], "option_id": "c-ford", "side": "buy", "position_effect": "close", "quantity": "1", "price": "20"}
+    check(
+        "empty leg does not borrow outer fields",
+        await check_live_order("place_option_order", hollow, client=empty, bot_id="gate-option", run_id=option_run),
+        "could not finish",
+    )
+    check("made-up notional", await stock(empty, quantity="100", notional="1"), "quantity or dollar_amount only")
+    check("quantity and dollars together", await stock(empty, quantity="100", dollar_amount="1"), "not both")
+    check("stop buy is not priced below the quote", await stock(empty, type="stop_market", quantity="1", stop_price="1"), "exceeds max")
+    check("direction does not hide a sale", await option(empty, side="sell", price="0.50", direction="credit"), "selling options is disabled")
+    check("closing is read from the leg", await option(empty, price="20", position_effect="close"), "exceeds max")
+    check(
+        "option without legs",
+        await check_live_order("place_option_order", {"option_id": "c-ford", "side": "buy", "quantity": "1", "price": "0.5"},
+                               client=empty, bot_id="gate-option", run_id=option_run),
+        "single-leg",
+    )
+    for extra, words in (({"quantity": "1"}, "unknown"), ({"quantity": "1", "price": "0.01", "notional": "1"}, "unknown")):
+        crypto = {"symbol": "BTC-USD", "side": "buy", "type": "market", **extra}
+        try:
+            rules.check_crypto(crypto, {"crypto_enabled": True, "allowed_crypto_pairs": ["BTC-USD"], "max_crypto_notional_usd": 100})
+            got = None
+        except rules.TradeDecision as decision:
+            got = decision.message
+        check("crypto market order without dollars", got, words)
+
     record_order_sent(stock_run, "place_equity_order")
     check("spacing after a sent order", await stock(empty, dollar_amount="20"), "between orders")
     check("other bot is not slowed down", await option(empty, price="0.52"), None)

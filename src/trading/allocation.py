@@ -228,8 +228,11 @@ async def _with_option_price(client: Any, args: dict[str, Any]) -> dict[str, Any
 
 
 async def _with_reference_price(client: Any, args: dict[str, Any]) -> dict[str, Any]:
-    """Price a share-count market order so dollar limits can apply to it."""
-    if any(_num(args.get(k)) for k in ("dollar_amount", "limit_price", "stop_price", "stop_loss_stop_price")):
+    """Add a live quote to orders whose own price does not bound the cost.
+
+    Never skip it because the model sent a price: a market order ignores that price.
+    """
+    if (_num(args.get("dollar_amount")) or 0) > 0 or str(args.get("type") or "").lower() in ("limit", "stop_limit"):
         return args
     symbol = str(args.get("symbol") or "").upper()
     data = _data(await _fetch(client, "get_equity_quotes", {"symbols": [symbol]}))
@@ -324,7 +327,8 @@ async def _refusal(
         placing = not is_cancel_order_tool(name) and "exercise" not in name.lower()
         checked = dict(args)
         if placing and asset_class == "option":
-            if len(args.get("legs") or []) > 1:
+            legs = args.get("legs")
+            if not (isinstance(legs, list) and len(legs) == 1 and isinstance(legs[0], dict)):
                 return "Only single-leg option orders are allowed."
             checked = await _with_contract_details(client, checked)
         elif placing and asset_class == "equity" and is_opening_order(args, asset_class):
