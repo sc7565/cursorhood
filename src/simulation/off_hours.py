@@ -161,7 +161,8 @@ async def check_exits(bot_id: str, client: Any, now: datetime | None = None) -> 
             quotes.get(symbol) or {},
             now,
             stop_pct=limits.stop_loss_pct,
-            take_pct=limits.take_profit_pct,
+            # A trailing stop is left to the fast exits; this loop then only cuts losses.
+            take_pct=float("inf") if limits.fast_exits and limits.trailing_stop_pct else limits.take_profit_pct,
         )
         if signal is None or not await _trades_overnight(client, symbol, to_et(now).date()):
             _armed.discard(key)

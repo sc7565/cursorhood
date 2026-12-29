@@ -202,6 +202,47 @@ async def main() -> int:
     check("shares in an open order", await ticks("s", busy, 2), 0)
     check("only the agent's stale order is cancelled", busy.cancelled, ["old"])
 
+    # --- trailing stop: +5% starts following, a 2% fall from the high sells
+    new_bot("t", "equity", 5, 5)
+    own = SettingsService("t")
+    own.write_limits(own.read_limits().model_copy(update={"trailing_stop_pct": 2.0}))
+    clock = [TEN]
+
+    async def at(broker, price, count=2) -> int:
+        """`count` checks in a row at this bid, later than any before."""
+        broker.bid, broker.ask = price, price + 0.1
+        clock[0] += timedelta(seconds=15 * count)
+        return await ticks("t", broker, count, clock[0] - timedelta(seconds=15 * (count - 1)))
+
+    reset()
+    run = Broker()
+    check("reaching the gain does not sell", await at(run, 106, 4), 0)
+    check("still rising", await at(run, 110, 3), 0)
+    check("a small fall holds", await at(run, 108.5, 3), 0)
+    check("one print below the line holds", await at(run, 107, 1), 0)
+    check("and recovers", await at(run, 109, 2), 0)
+    check("one spike does not raise the high", (await at(run, 130, 1), await at(run, 109, 3)), (0, 0))
+    reset()  # as after a restart
+    check("the high survives a restart and sells on a 2% fall", await at(run, 107.7, 3), 1)
+    check("trailing sale reason", scorecard()["trades"][0]["reason"], "Trailing stop: +7.7% against cost, 2.1% below the high of $110.00.")
+    reset()
+    Store().set_state("bot:t:trail", "{}")
+    fresh = Broker()
+    check("never reached the gain: a fall does not sell", (await at(fresh, 104), await at(fresh, 100, 4)), (0, 0))
+    check("stop loss still applies", await at(fresh, 94, 2), 1)
+    reset()
+    gap = Broker()
+    check("armed", await at(gap, 106), 0)
+    check("a gap far below the high still sells", await at(gap, 101, 3), 1)
+    reset()
+    added = Broker()
+    await at(added, 110)
+    added.cost = "108"
+    check("a new average cost starts over", await at(added, 107, 4), 0)
+    gone = Broker(qty="")
+    await at(gone, 107, 1)
+    check("a closed position is forgotten", Store().get_state("bot:t:trail"), "{}")
+
     # --- options, with cost quoted per share or per contract
     for cost in ("0.50", "50"):
         reset()

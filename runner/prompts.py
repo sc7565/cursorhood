@@ -57,6 +57,8 @@ def _essential_limits(limits: Any, resolved_symbols: list[str] | None = None) ->
 
         if before_long_break():
             out["no_new_buys_now"] = "The market is about to close for a weekend or holiday. Exits only: do not look for entries."
+    if asset_class == "equity" and getattr(limits, "fast_exits", False) and getattr(limits, "trailing_stop_pct", None):
+        out["profit_taking"] = "The app sells winners itself with a trailing stop. Never sell a holding to take a profit."
     if asset_class == "option":
         out["options"] = {
             "max_contracts": limits.max_option_contracts,

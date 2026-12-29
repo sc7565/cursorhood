@@ -555,6 +555,8 @@
     "fastExitsHint": "Checks prices every 15 seconds during trading hours and sells on its own, with real orders in live mode. Covers every position of this type in the account, including ones you opened yourself.",
     "stopLoss": "Sell at a loss of (%)",
     "takeProfit": "Sell at a gain of (%)",
+    "trailingStop": "Trailing stop for stocks: sell on a fall from the high (%)",
+    "trailingStopHint": "Reaching the gain above no longer sells. The price is followed, and the stock is sold after it falls this much from its high. Needs fast stop loss and take profit. Leave blank to sell as soon as the gain is reached.",
     "budget": "Budget",
     "noBudget": "Not set",
     "allocatedCapital": "Budget For This Bot ($)",

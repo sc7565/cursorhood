@@ -9,6 +9,9 @@ any the customer opened by hand, because the account does not record who opened 
 
 A sale needs a fresh quote, a sane spread and the same result on two checks in a row,
 so one bad print cannot sell anything.
+
+With a trailing stop, a stock that reaches the take-profit gain is not sold yet. Its
+highest price is kept, and it is sold when the price falls a set amount below that.
 """
 
 from __future__ import annotations
@@ -57,6 +60,7 @@ class Holding:
 @dataclass
 class _State:
     armed: str | None = None
+    last_price: float | None = None
     wait_until: datetime | None = None
     failures: int = 0
     # An order whose fate is unknown. It is retried unchanged, so it cannot sell twice.
@@ -78,8 +82,8 @@ def _num(value: Any) -> float | None:
 # ------------------------------------------------------------------ the decision
 
 
-def decide(holding: Holding, asset_class: str, *, stop_pct: float, take_pct: float, regular: bool) -> str | None:
-    """Why the holding should be sold now, or None."""
+def _usable_price(holding: Holding, asset_class: str, *, regular: bool) -> float | None:
+    """The price to judge the holding by, or None when the quote cannot be trusted."""
     bid, ask = holding.bid, holding.ask
     if not bid or not ask or ask < bid or holding.cost <= 0 or holding.age is None:
         return None
@@ -90,20 +94,68 @@ def decide(holding: Holding, asset_class: str, *, stop_pct: float, take_pct: flo
     if asset_class == "option":
         if spread_pct > _OPTION_SPREAD_PCT and ask - bid > _OPTION_SPREAD_USD:
             return None
-        price = holding.mark or middle
-    else:
-        if spread_pct > _STOCK_SPREAD_PCT:
-            return None
-        price = bid
+        return holding.mark or middle
+    return bid if spread_pct <= _STOCK_SPREAD_PCT else None
+
+
+def decide(
+    holding: Holding,
+    asset_class: str,
+    *,
+    stop_pct: float,
+    take_pct: float,
+    regular: bool,
+    trail_pct: float | None = None,
+    high: float | None = None,
+) -> str | None:
+    """Why the holding should be sold now, or None.
+
+    `trail_pct` applies to stocks. `high` is set once the take-profit gain was reached.
+    """
+    price = _usable_price(holding, asset_class, regular=regular)
+    if price is None:
+        return None
     change = (price / holding.cost - 1) * 100
     if asset_class == "equity" and change <= -_SUSPECT_LOSS_PCT:
         logger.warning("%s is %.0f%% below cost. Not selling automatically: check for a stock split.", holding.symbol, -change)
         return None
     if change <= -stop_pct:
         return f"Stop loss: {change:.1f}% against cost."
+    if asset_class == "equity" and trail_pct:
+        if high and price <= high * (1 - trail_pct / 100):
+            fall = (1 - price / high) * 100
+            return f"Trailing stop: {change:+.1f}% against cost, {fall:.1f}% below the high of ${high:.2f}."
+        return None
     if change >= take_pct:
         return f"Take profit: {change:+.1f}% against cost."
     return None
+
+
+def _track_highs(bot_id: str, holdings: list[Holding], *, take_pct: float, regular: bool) -> dict[str, float]:
+    """Highest price of each stock since it reached the take-profit gain.
+
+    Saved, so a restart does not forget it. A price counts only once two checks in a
+    row have seen it. A new average cost means a new position and starts over.
+    """
+    store, name = Store(), f"bot:{bot_id}:trail"
+    saved = json.loads(store.get_state(name) or "{}")
+    kept: dict[str, dict[str, float]] = {}
+    for holding in holdings:
+        entry = saved.get(holding.key)
+        if entry and abs(entry["cost"] - holding.cost) > holding.cost * 0.001:
+            entry = None
+        state = _states.setdefault((bot_id, holding.key), _State())
+        price = _usable_price(holding, "equity", regular=regular)
+        if price is not None:
+            seen = min(price, state.last_price or 0)
+            if holding.cost > 0 and seen >= holding.cost * (1 + take_pct / 100) - 1e-9:
+                entry = {"cost": holding.cost, "high": max(seen, entry["high"] if entry else 0)}
+        state.last_price = price
+        if entry:
+            kept[holding.key] = entry
+    if kept != saved:
+        store.set_state(name, json.dumps(kept))
+    return {key: entry["high"] for key, entry in kept.items()}
 
 
 def build_order(holding: Holding, asset_class: str, *, regular: bool, now: datetime) -> dict[str, Any] | None:
@@ -316,19 +368,24 @@ async def check_bot(bot_id: str, client: Any, now: datetime | None = None) -> li
     held = {(bot_id, h.key) for h in holdings}
     for key in [k for k in _states if k[0] == bot_id and k not in held]:
         del _states[key]
+    trail = limits.trailing_stop_pct if asset_class == "equity" else None
     if not holdings:
+        if trail:
+            Store().set_state(f"bot:{bot_id}:trail", "{}")
         _next_check[bot_id] = now + CHECK_EMPTY
         return []
 
     await _add_quotes(client, holdings, asset_class, now)
     regular = is_market_hours(now)
+    highs = _track_highs(bot_id, holdings, take_pct=limits.take_profit_pct, regular=regular) if trail else {}
     sold: list[str] = []
     for holding in holdings:
         state = _states.setdefault((bot_id, holding.key), _State())
         if state.wait_until and now < state.wait_until:
             continue
         reason = decide(
-            holding, asset_class, stop_pct=limits.stop_loss_pct, take_pct=limits.take_profit_pct, regular=regular
+            holding, asset_class, stop_pct=limits.stop_loss_pct, take_pct=limits.take_profit_pct, regular=regular,
+            trail_pct=trail, high=highs.get(holding.key),
         )
         if reason is None and state.unsure is None:
             state.armed = None

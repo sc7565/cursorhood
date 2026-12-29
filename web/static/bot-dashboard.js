@@ -1314,6 +1314,7 @@ async function loadBotConfig() {
   setChecked("fast-exits", !!l.fast_exits);
   setValue("stop-loss", l.stop_loss_pct ?? 5);
   setValue("take-profit", l.take_profit_pct ?? 5);
+  setValue("trailing-stop", l.trailing_stop_pct);
   document.getElementById("max-order").value = l.max_order_notional_usd;
   document.getElementById("max-loss").value = l.max_daily_loss_usd;
   document.getElementById("max-positions").value = l.max_open_positions;
@@ -1544,6 +1545,7 @@ async function saveBotConfig() {
       fast_exits: document.getElementById("fast-exits")?.checked ?? false,
       stop_loss_pct: +(document.getElementById("stop-loss")?.value || 5),
       take_profit_pct: +(document.getElementById("take-profit")?.value || 5),
+      trailing_stop_pct: +(document.getElementById("trailing-stop")?.value || 0) || null,
       max_order_notional_usd: +document.getElementById("max-order").value,
       max_daily_loss_usd: +document.getElementById("max-loss").value,
       allowed_symbols: syms,

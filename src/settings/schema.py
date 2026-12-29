@@ -143,7 +143,11 @@ class LimitsConfig(BaseModel):
 
     take_profit_pct: float = Field(default=5.0, gt=0, le=1000)
 
-    @field_validator("early_start_et", "no_buys_before_et", mode="before")
+    trailing_stop_pct: float | None = Field(default=None, gt=0, le=50)
+    """Stocks with fast exits: reaching take_profit_pct starts following the price,
+    and the sale happens on a fall of this much from the high. Blank sells at once."""
+
+    @field_validator("early_start_et", "no_buys_before_et", "trailing_stop_pct", mode="before")
     @classmethod
     def empty_start_to_none(cls, v: object) -> object | None:
         return None if v == "" else v
