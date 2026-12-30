@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 from typing import Any
 
@@ -8,6 +9,8 @@ from src.db.migrate import DEFAULT_BOT_ID
 from src.db.store import Store
 from src.settings.service import SettingsService
 from src.trading.mcp_tools import compact_watchlists_for_prompt, is_trading_tool
+
+logger = logging.getLogger(__name__)
 
 _TERMINAL_ORDER_STATES = frozenset({
     "filled",
@@ -670,7 +673,8 @@ def finalize_run_record(
     if status == "error" and structured and not sdk_text:
         status = "finished"
     elif status == "error":
-        error = sdk_text or str(summary) or "Cursor run error"
+        error = sdk_text or summary or "The model run ended with an error and gave no reason."
+        logger.warning("Run %s for bot %s ended with an error: %r", run_id, bot_id, error[:300])
     from runner.cursor_agent import extract_sdk_usage
 
     usage = extract_sdk_usage(result)

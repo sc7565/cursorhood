@@ -315,6 +315,90 @@ async def main() -> int:
         row = (await enrich_option_positions(Contracts(), [{"option_id": "c1", "symbol": "", "qty": 1.0, "avg_cost": cost}]))[0]
         same(f"live contract, cost {cost}", (row["symbol"], row["type"], row["dte"], row["pnl_pct"], row["pnl"]), ("F", "put", 30, -40.0, -20.0))
 
+    # --- a cycle that sat through the computer sleeping
+    from datetime import datetime, timezone
+
+    def started(run_id, minutes):
+        when = (datetime.now(timezone.utc) - timedelta(minutes=minutes)).isoformat()
+        with Store().connect() as conn:
+            conn.execute("UPDATE agent_runs SET started_at = ? WHERE id = ?", (when, run_id))
+
+    rules.is_market_hours = lambda limits=None: True
+    started(stock_run, 10)
+    started(option_run, 10)
+    check("a ten minute cycle may still buy", await option(empty, price="0.52"), None)
+    started(stock_run, 16)
+    started(option_run, 61)
+    check("an old cycle cannot buy stock", await stock(empty, dollar_amount="20"), "data is old")
+    check("an old cycle cannot sell stock", await stock(busy, symbol="AMD", side="sell", quantity="3"), "data is old")
+    check("an old cycle cannot trade options", await option(empty, side="sell", effect="close", price="0.20"), "data is old")
+    check(
+        "an old cycle can still cancel",
+        await check_live_order("cancel_equity_order", {"order_id": "1"}, client=empty, bot_id="gate-stock", run_id=stock_run),
+        None,
+    )
+    paper = await allocation.check_paper_order(
+        "place_equity_order", {"symbol": "NVDA", "side": "buy", "type": "market", "dollar_amount": "20"},
+        client=empty, bot_id="gate-stock", run_id=stock_run,
+    )
+    check("paper refuses an old cycle too", paper[0], "data is old")
+    unknown = await check_live_order(
+        "place_equity_order", {"symbol": "NVDA", "side": "sell", "type": "market", "quantity": "1"},
+        client=empty, bot_id="gate-stock", run_id=999999,
+    )
+    check("an unknown cycle is refused", unknown, "could not be identified")
+    check(
+        "an order outside any cycle is not aged",
+        await check_live_order(
+            "place_equity_order", {"symbol": "AMD", "side": "sell", "type": "market", "quantity": "3"},
+            client=busy, bot_id="gate-stock", run_id=None,
+        ),
+        None,
+    )
+
+    class SleepsWhileReading(FakeBroker):
+        async def call_tool(self, name, args=None):
+            if name == "get_portfolio":
+                started(stock_run, 90)
+            return await super().call_tool(name, args)
+
+    started(stock_run, 1)
+    with Store().connect() as conn:
+        conn.execute("DELETE FROM agent_events WHERE type = 'order_sent'")
+    check("a sleep during the broker reads is caught", await stock(SleepsWhileReading(expiry=expiry), dollar_amount="20"), "data is old")
+    rules.is_market_hours = real_hours
+
+    # --- failures say why
+    class Broken:
+        def __init__(self, result):
+            self.result = result
+
+        async def call_tool(self, name, args=None):
+            return self.result
+
+    for label, result, words in (
+        ("a refused request says why", {"ok": False, "error": "ReadTimeout"}, "readtimeout"),
+        ("account numbers are left out", {"ok": False, "error": "account 123456789 is busy"}, "account # is busy"),
+        ("a text reply is passed on", {"ok": True, "result": "rate limited"}, "rate limited"),
+        ("lettered account ids are left out", {"ok": False, "error": "account 5QT12345 is busy"}, "account # is busy"),
+        ("tokens are left out", {"ok": False, "error": "Illegal header value b'Bearer abc.def-ghi'"}, "b'Bearer #'"),
+    ):
+        try:
+            await allocation._fetch(Broken(result), "get_equity_positions")
+            got = None
+        except allocation.AllocationError as exc:
+            got = str(exc)
+        check(label, got, words)
+
+    from runner.prompts import finalize_run_record
+
+    class Empty:
+        status, result = "error", None
+
+    failed = Store().create_run(bot_id="gate-stock", trigger="test")
+    finalize_run_record(Store(), failed, Empty(), bot_id="gate-stock")
+    check("a failed cycle records a reason", Store().get_run(failed)["error"], "gave no reason")
+
     print(f"\n{len(FAILURES)} failure(s)")
     return 1 if FAILURES else 0
 

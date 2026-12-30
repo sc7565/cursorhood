@@ -16,6 +16,8 @@ from __future__ import annotations
 
 import importlib.util
 import logging
+import re
+import sqlite3
 from dataclasses import dataclass, field
 from functools import lru_cache
 from typing import Any
@@ -134,11 +136,25 @@ def budget_from_snapshot(snapshot: dict[str, Any], limits: Any) -> dict[str, flo
     }
 
 
+def _failure_reason(result: dict[str, Any], payload: Any) -> str:
+    """Why the broker gave no data, short, printable, and without tokens or account numbers."""
+    if not result.get("ok"):
+        reason = result.get("error")
+    elif isinstance(payload, dict):
+        reason = payload.get("error") or payload.get("message")
+    else:
+        reason = payload
+    text = " ".join(str(reason or "no reason given").split())
+    text = re.sub(r"(?i)bearer\s+[^\s'\"]+", "Bearer #", text)
+    text = re.sub(r"\b(?=(?:[A-Za-z]*\d){5})[A-Za-z0-9]+\b", "#", text)
+    return "".join(c for c in text if c.isprintable())[:200]
+
+
 async def _fetch(client: Any, tool: str, args: dict[str, Any] | None = None) -> dict[str, Any]:
     result = await client.call_tool(tool, args or {})
     payload = extract_mcp_data(result) if result.get("ok") else None
     if not isinstance(payload, dict) or not isinstance(payload.get("data"), dict):
-        raise AllocationError(f"{tool} did not return account data")
+        raise AllocationError(f"{tool} did not return account data: {_failure_reason(result, payload)}")
     return payload
 
 
@@ -287,6 +303,15 @@ def with_session(name: str, args: dict[str, Any]) -> dict[str, Any]:
     return {**args, "market_hours": order_session()}
 
 
+def _log_refusal(run_id: int, refusal: str) -> None:
+    from src.db.store import Store
+
+    try:
+        Store().add_event(run_id, "hook_deny", {"message": refusal})
+    except sqlite3.IntegrityError:  # no such cycle; the order is refused all the same
+        logger.warning("Refused an order from unknown cycle %s: %r", run_id, refusal)
+
+
 async def check_live_order(
     name: str,
     args: dict[str, Any],
@@ -302,9 +327,7 @@ async def check_live_order(
     """
     refusal = await _refusal(name, args, client=client, bot_id=bot_id, run_id=run_id, details=details)
     if refusal and run_id is not None:
-        from src.db.store import Store
-
-        Store().add_event(run_id, "hook_deny", {"message": refusal})
+        _log_refusal(run_id, refusal)
     return refusal
 
 
@@ -355,9 +378,10 @@ async def _refusal(
         if asset_class != "crypto" and key not in usage.held and usage.position_count >= limits.max_open_positions:
             return f"Max open positions ({limits.max_open_positions}) reached."
 
+        # Asked again at each way out: the computer can sleep during the broker reads above.
         budget = limits.allocated_capital_usd
         if budget is None:
-            return None
+            return rules.stale_cycle_reason(run_id)
         if asset_class == "crypto":
             cost = crypto_order_notional(checked)
         elif asset_class == "option":
@@ -371,7 +395,7 @@ async def _refusal(
                 f"Over budget: this bot is allocated ${budget:,.2f}, ${usage.used:,.2f} is in use, "
                 f"and this order needs ${cost:,.2f}."
             )
-        return None
+        return rules.stale_cycle_reason(run_id)
     except Exception as exc:
         logger.warning("Order check failed for bot %s: %s", bot_id, exc)
         return f"Order not sent: the pre-trade check could not finish ({exc})."
@@ -417,9 +441,7 @@ async def check_paper_order(
         logger.warning("Paper order check failed for bot %s: %s", bot_id, exc)
         refusal = f"Paper order not placed: the pre-trade check could not finish ({exc})."
     if refusal and run_id is not None:
-        from src.db.store import Store
-
-        Store().add_event(run_id, "hook_deny", {"message": refusal})
+        _log_refusal(run_id, refusal)
     return refusal, checked
 
 

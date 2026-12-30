@@ -6,7 +6,7 @@ import json
 import math
 import sys
 from contextvars import ContextVar
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import yaml
@@ -19,6 +19,10 @@ if str(ROOT) not in sys.path:
 # Set when the caller knows which bot is trading. Without it, the latest running
 # cycle is used, which is ambiguous while several bots run at once.
 _CALLER: ContextVar[tuple[str | None, int | None]] = ContextVar("caller", default=(None, None))
+
+# A cycle reads prices when it starts. One that sat through the computer sleeping
+# can come back an hour later, and its run timeout does not count the sleep.
+MAX_CYCLE_AGE = timedelta(minutes=15)
 
 
 def active_bot_id() -> str:
@@ -395,6 +399,33 @@ def check_order_spacing(limits: dict) -> None:
         pass
 
 
+def stale_cycle_reason(run_id: int | None) -> str | None:
+    """Why this cycle may no longer send orders, or None. Orders outside a cycle are not aged."""
+    if run_id is None:
+        return None
+    from src.db.store import Store
+
+    run = Store().get_run(run_id)
+    if not run:
+        return "The cycle placing this order could not be identified."
+    started = datetime.fromisoformat(str(run["started_at"]).replace("Z", "+00:00"))
+    if started.tzinfo is None:
+        started = started.replace(tzinfo=timezone.utc)
+    age = datetime.now(timezone.utc) - started
+    if age <= MAX_CYCLE_AGE:
+        return None
+    return (
+        f"This cycle started {int(age.total_seconds() // 60)} minutes ago, so its data is old. "
+        "No order was sent. End the cycle; the next one will decide again."
+    )
+
+
+def check_cycle_age() -> None:
+    reason = stale_cycle_reason(_CALLER.get()[1])
+    if reason:
+        deny(reason)
+
+
 def evaluate_trade(
     tool_name: str,
     args: dict | None = None,
@@ -428,6 +459,8 @@ def _evaluate_trade(tool_name: str, args: dict | None, rules_only: bool) -> Trad
         bot_class = configured_asset_class(limits)
         if asset_class != bot_class:
             deny(f"This bot trades {bot_class} only; {tool_name} is a {asset_class} order.")
+        if not is_cancel_order_tool(tool_name) or "exercise" in tool_name.lower():
+            check_cycle_age()
         if app.get("simulation_mode") and not rules_only:
             simulate_order(tool_name, payload, asset_class, limits)
         if is_cancel_order_tool(tool_name) and "exercise" not in tool_name.lower():

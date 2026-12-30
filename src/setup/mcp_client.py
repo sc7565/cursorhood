@@ -50,7 +50,7 @@ class MCPClient:
             async with async_client(timeout=60) as client:
                 response = await client.post(MCP_URL, json=payload, headers=headers)
         except Exception as exc:
-            return {"ok": False, "error": str(exc)}
+            return {"ok": False, "error": str(exc) or type(exc).__name__}
         if response.status_code == 401:
             return {"ok": False, "error": "Unauthorized — reconnect Robinhood."}
         if response.status_code >= 400:
@@ -77,7 +77,7 @@ class MCPClient:
             async with async_client(timeout=60) as client:
                 response = await client.post(MCP_URL, json=payload, headers=headers)
         except Exception as exc:
-            return {"ok": False, "error": str(exc)}
+            return {"ok": False, "error": str(exc) or type(exc).__name__}
         if response.status_code == 401:
             return {"ok": False, "error": "Unauthorized — reconnect Robinhood."}
         if response.status_code >= 400:
