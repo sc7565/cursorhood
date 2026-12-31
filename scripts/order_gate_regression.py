@@ -399,6 +399,44 @@ async def main() -> int:
     finalize_run_record(Store(), failed, Empty(), bot_id="gate-stock")
     check("a failed cycle records a reason", Store().get_run(failed)["error"], "gave no reason")
 
+    # --- a lookup whose connection never opened is tried again; orders never are
+    import httpx
+
+    from src.setup import mcp_client
+
+    class Flaky:
+        def __init__(self, *errors):
+            self.errors, self.sent = list(errors), 0
+
+        def __call__(self, **kwargs):
+            return self
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+        async def post(self, url, **kwargs):
+            self.sent += 1
+            if self.errors:
+                raise self.errors.pop(0)
+            return httpx.Response(200, json={"result": {}})
+
+    real_client, real_delays = mcp_client.async_client, mcp_client.CONNECT_RETRY_DELAYS
+    mcp_client.CONNECT_RETRY_DELAYS = (0.0, 0.0)
+    for label, tool, errors, ok, sent in (
+        ("a lost connection is tried again", "get_portfolio", [httpx.ConnectError(""), httpx.ConnectTimeout("")], True, 3),
+        ("it gives up after three tries", "get_portfolio", [httpx.ConnectError("")] * 3, False, 3),
+        ("a lost reply is not retried", "get_portfolio", [httpx.ReadTimeout("")], False, 1),
+        ("an order is never retried", "place_equity_order", [httpx.ConnectError("")], False, 1),
+        ("a cancel is never retried", "cancel_equity_order", [httpx.ConnectTimeout("")], False, 1),
+    ):
+        mcp_client.async_client = flaky = Flaky(*errors)
+        reply = await mcp_client.MCPClient(token="test").call_tool(tool, {})
+        same(label, (reply["ok"], flaky.sent), (ok, sent))
+    mcp_client.async_client, mcp_client.CONNECT_RETRY_DELAYS = real_client, real_delays
+
     print(f"\n{len(FAILURES)} failure(s)")
     return 1 if FAILURES else 0
 

@@ -1,7 +1,10 @@
 from __future__ import annotations
 
+import asyncio
 import json
 from typing import Any
+
+import httpx
 
 from src.auth.tokens import TokenStore
 from src.db.store import Store
@@ -17,6 +20,22 @@ from src.trading.watchlists import resolve_symbols
 MCP_URL = "https://agent.robinhood.com/mcp/trading"
 
 CURSOR_MCP_MODE_KEY = "robinhood_via_cursor"
+
+CONNECT_RETRY_DELAYS = (1.0, 3.0)
+
+
+async def _post(payload: dict[str, Any], headers: dict[str, str], *, retry: bool) -> httpx.Response:
+    """Try a lookup again when the connection was never made. Orders are never retried:
+    one delayed by the computer sleeping would go out on old data."""
+    for delay in (*(CONNECT_RETRY_DELAYS if retry else ()), None):
+        try:
+            async with async_client(timeout=httpx.Timeout(60, connect=10)) as client:
+                return await client.post(MCP_URL, json=payload, headers=headers)
+        except (httpx.ConnectError, httpx.ConnectTimeout):
+            if delay is None:
+                raise
+            await asyncio.sleep(delay)
+    raise AssertionError("unreachable")
 
 
 def use_cursor_mcp_mode() -> bool:
@@ -47,8 +66,7 @@ class MCPClient:
             "Accept": "application/json, text/event-stream",
         }
         try:
-            async with async_client(timeout=60) as client:
-                response = await client.post(MCP_URL, json=payload, headers=headers)
+            response = await _post(payload, headers, retry=name.startswith("get_"))
         except Exception as exc:
             return {"ok": False, "error": str(exc) or type(exc).__name__}
         if response.status_code == 401:
@@ -74,8 +92,7 @@ class MCPClient:
             "Accept": "application/json, text/event-stream",
         }
         try:
-            async with async_client(timeout=60) as client:
-                response = await client.post(MCP_URL, json=payload, headers=headers)
+            response = await _post(payload, headers, retry=True)
         except Exception as exc:
             return {"ok": False, "error": str(exc) or type(exc).__name__}
         if response.status_code == 401:
